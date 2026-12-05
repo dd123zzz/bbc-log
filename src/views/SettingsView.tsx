@@ -1,5 +1,13 @@
 import { useState } from 'react';
-import { Card, LargeTitle, ListGroup, ListRow, SegmentedControl } from '../components/index.ts';
+import { useAuth } from '../auth/AuthProvider.tsx';
+import {
+  Button,
+  Card,
+  LargeTitle,
+  ListGroup,
+  ListRow,
+  SegmentedControl,
+} from '../components/index.ts';
 import { useRepo } from '../data/RepoProvider.tsx';
 import { useUid } from '../hooks/useBags.ts';
 import { usePeople } from '../hooks/usePeople.ts';
@@ -17,9 +25,24 @@ const appearanceOptions: { value: ThemePref; label: string }[] = [
 export default function SettingsView() {
   const repo = useRepo();
   const uid = useUid();
+  const { demo, user, signOut } = useAuth();
   const { settings, loading, error } = usePeople();
   const [pending, setPending] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
+  const [accountError, setAccountError] = useState<string | null>(null);
+
+  async function leaveAccount() {
+    setSigningOut(true);
+    setAccountError(null);
+    try {
+      await signOut();
+    } catch (cause) {
+      setAccountError(cause instanceof Error ? cause.message : 'Could not sign out');
+    } finally {
+      setSigningOut(false);
+    }
+  }
 
   async function changeTheme(theme: ThemePref) {
     if (pending || theme === settings.theme) return;
@@ -53,9 +76,25 @@ export default function SettingsView() {
           />
           <ListRow title="People" to="/settings/people" />
           <ListRow title="Import inventory" detail="From Google Sheets or CSV" to="/import" />
+          {!demo && user && (
+            <ListRow
+              title="Account"
+              detail={<span className="settings-email">{user.email}</span>}
+              actions={
+                <Button
+                  variant="secondary"
+                  disabled={signingOut}
+                  onClick={() => void leaveAccount()}
+                >
+                  Sign out
+                </Button>
+              }
+            />
+          )}
         </ListGroup>
       </Card>
       <ErrorText message={error?.message ?? saveError} />
+      <ErrorText message={accountError} />
     </>
   );
 }

@@ -1,0 +1,28 @@
+.sign-in {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+}
+
+.sign-in__card {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  text-align: center;
+  padding: 32px 24px;
+  width: min(100%, 26rem);
+}
+
+.sign-in__card h1 {
+  font-size: var(--fs-large-title);
+  line-height: var(--lh-large-title);
+}
+
+.sign-in__card p {
+  color: var(--text-2);
+}
+
+.sign-in__card [role='alert'] {
+  color: var(--negative);
+}

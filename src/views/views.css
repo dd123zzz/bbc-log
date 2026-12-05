@@ -203,8 +203,16 @@ textarea.field__input {
   overflow-wrap: anywhere;
 }
 @media (max-width: 390px) {
-  .settings-card .list-row__action:has(.segmented) {
+  .settings-card .list-row:has(.segmented) {
     flex-wrap: wrap;
     gap: 8px;
   }
+
+  .settings-card .segmented {
+    flex: 1 0 100%;
+  }
+}
+
+.settings-email {
+  overflow-wrap: anywhere;
 }
