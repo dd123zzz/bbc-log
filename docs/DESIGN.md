@@ -24,6 +24,15 @@ The shapes, spacing, and hierarchy of Apple's 2025–26 design language (floatin
 | `--frozen` | `#3D8FD1` | `#7BB8EA` | Freezer counters and badges (always with a label) |
 | `--positive` / `--negative` | `#2F8F5B` / `#C2453D` | `#5CC48A` / `#F07A70` | Owed to me / I owe |
 
+Roast-age chips (always text plus color, e.g. "Peak · 20d"):
+| Token | Light | Dark | Window |
+|---|---|---|---|
+| `--age-rest` | `#B7791F` | `#E3B341` | Resting, 0–7 days |
+| `--age-peak` | `#2F8F5B` | `#5CC48A` | Peak, 8–45 days |
+| `--age-past` | `#8C857E` | `#8F8880` | Past peak, 46+ days |
+
+Chips are capsules with a `--surface-3` fill, a 8px dot in the age color, and `--text-1` label text. The color is never the only signal.
+
 Elevation (shadows only, no blur on the surface itself):
 - `--elev-1`: `0 1px 2px rgba(0,0,0,.06), 0 2px 8px rgba(0,0,0,.05)` for cards.
 - `--elev-2`: `0 2px 6px rgba(0,0,0,.08), 0 10px 30px rgba(0,0,0,.12)` for the floating tab bar, sheets, and FAB.

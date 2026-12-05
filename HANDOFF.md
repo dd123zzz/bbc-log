@@ -7,6 +7,10 @@
 - 2026-12-04: Demo mode mirrors real Firestore semantics: undefined, NaN, and non-plain objects are rejected; type mismatches overwrite; empty-map merge replaces.
 - 2026-12-04: The golden fixture is converted from the user's DD-Inventory.html into `tests/fixtures/private/dd-inventory.csv` (gitignored).
 - 2026-12-04: Import year inference walks backward by seq from asOf. The days-of-roast cross-check uses the sheet's own date (auto-detected), not today. Roast age is shown only while shelf grams remain.
+- 2026-12-04 (Stage 2):
+  - Finished bags go in a collapsed "Finished" section at the bottom of the Shelf.
+  - Shelf rows show roaster + name, grams left with a fill bar, and a roast-age chip (resting 0–7 days, peak 8–45, past peak 46+).
+  - Import also accepts paste from Google Sheets (tab-separated).
 - 2026-12-04: Visual direction is "Solid Glass" (docs/DESIGN.md): Apple's floating capsule shapes, fully opaque.
 
 ## Progress

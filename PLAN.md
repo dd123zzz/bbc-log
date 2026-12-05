@@ -143,7 +143,7 @@ Write builders live in `src/lib/writes/usage.ts`. Firestore version and rules co
   - On 2026-12-04, freeze one 200 g portion plus 4 × 18 g vials: shelf **433**, frozen **272**, current **705**. Five portions now exist.
   - Brew 18 g from one vial: that vial is used up and drops off the Freezer list; frozen **254**, current **687**.
   - On 2026-12-20: shelf roast age **25** days, and every portion's age is still **9** days.
-  - Weighing the shelf at 430 g logs a **−3 g** correction.
+  - Weighing the shelf at 430 g logs a correction of **+3 g consumed** (shelf drops from 433 to **430**).
   - Deleting the vial brew restores frozen to **272**.
   - Freezing more grams than the shelf holds is rejected and produces no batch.
 - An RTL test of the log-brew screen against the in-memory repo: the shelf updates before the save resolves (optimistic update).
