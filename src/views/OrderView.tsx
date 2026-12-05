@@ -34,9 +34,10 @@ export default function OrderView() {
   const { data: order, loading, error } = useOrder(id);
   const { settings } = usePeople();
   const { bags } = useBags();
-  const people = order ? orderPeople(order, settings.people) : [];
+  const editable = order?.ownerUid === uid;
+  const people = order ? orderPeople(order, editable ? settings.people : []) : [];
   const names = new Map(people.map(({ id, name }) => [id, name]));
-  const linkedBags = bags.filter((bag) => bag.orderRef?.orderId === id);
+  const linkedBags = editable ? bags.filter((bag) => bag.orderRef?.orderId === id) : [];
   const calculated = order && calculateOrder(order);
 
   return (
@@ -45,7 +46,7 @@ export default function OrderView() {
         ‹ Orders
       </Link>
       <LargeTitle title={order?.title ?? 'Order'}>
-        {order?.ownerUid === uid && (
+        {order && editable && (
           <Link className="btn btn--secondary" to={'/orders/' + order.id + '/edit'}>
             Edit
           </Link>
@@ -126,12 +127,7 @@ export default function OrderView() {
               </Card>
             </>
           )}
-          <OrderPayments
-            key={order.id}
-            order={order}
-            names={names}
-            editable={order.ownerUid === uid}
-          />
+          <OrderPayments key={order.id} order={order} names={names} editable={editable} />
           <h2 className="section-title">Order balances</h2>
           <BalanceTable
             label="Order balances"

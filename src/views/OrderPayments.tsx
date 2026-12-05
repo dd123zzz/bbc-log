@@ -49,7 +49,7 @@ export function OrderPayments({
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!dialog) return;
+    if (!editable || !dialog) return;
     void commit(
       ({ today, newId }) => {
         if (dialog.kind === 'delete') {

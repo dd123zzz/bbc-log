@@ -2,6 +2,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Card, LargeTitle, ListGroup, ListRow } from '../components/index.ts';
 import { PlusIcon } from '../components/icons.tsx';
 import { useOrderBalances } from '../hooks/useOrderBalances.ts';
+import { useSharedOrders } from '../hooks/useOrders.ts';
 import { usePeople } from '../hooks/usePeople.ts';
 import { formatCents } from '../lib/format/index.ts';
 import { MyNet } from './BalanceTable.tsx';
@@ -11,6 +12,7 @@ import './views.css';
 export default function OrdersView() {
   const navigate = useNavigate();
   const { rows, totals, loading, error, hasInvalidOrders } = useOrderBalances();
+  const shared = useSharedOrders();
   const {
     settings: { selfId },
     loading: peopleLoading,
@@ -45,7 +47,11 @@ export default function OrdersView() {
         </p>
       )}
       {loading && <p className="empty">Loading…</p>}
-      {!loading && !error && rows.length === 0 && <p className="empty">No orders yet.</p>}
+      {!loading && !error && rows.length === 0 && (
+        <p className="empty">
+          {shared.orders.length ? 'No orders of your own yet.' : 'No orders yet.'}
+        </p>
+      )}
       {sorted.length > 0 && (
         <Card>
           <ListGroup aria-label="Orders">
@@ -80,6 +86,34 @@ export default function OrdersView() {
                 />
               );
             })}
+          </ListGroup>
+        </Card>
+      )}
+      <h2 className="section-title" id="shared-orders">
+        Shared with me
+      </h2>
+      {shared.error && (
+        <p role="alert" className="banner">
+          {shared.error.message}
+        </p>
+      )}
+      {shared.loading && <p className="empty">Loading shared orders…</p>}
+      {!shared.loading && !shared.error && shared.orders.length === 0 && (
+        <p className="empty">No shared orders.</p>
+      )}
+      {shared.orders.length > 0 && (
+        <Card>
+          <ListGroup aria-labelledby="shared-orders">
+            {shared.orders
+              .toSorted((a, b) => String(b.date).localeCompare(String(a.date)))
+              .map((order) => (
+                <ListRow
+                  key={order.id}
+                  title={order.title}
+                  detail={order.date}
+                  to={'/orders/' + order.id}
+                />
+              ))}
           </ListGroup>
         </Card>
       )}

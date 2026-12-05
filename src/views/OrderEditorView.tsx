@@ -548,13 +548,17 @@ export default function OrderEditorView() {
   );
   const planAlreadySaved = !!candidate && Object.hasOwn(matches, candidate.id);
   const initialOrder = planAlreadySaved ? null : candidate;
-  const { settings, loading: peopleLoading, error: peopleError } = usePeopleSetup(!initialOrder);
   const { data: order, loading: orderLoading, error: orderError } = useOrder(id);
+  const found = !id || order?.ownerUid === uid;
+  const {
+    settings,
+    loading: peopleLoading,
+    error: peopleError,
+  } = usePeopleSetup(!initialOrder && found);
   const { bags, loading: bagsLoading, error: bagsError } = useBags();
   const error =
     planError?.message ?? orderError?.message ?? (id ? bagsError?.message : null) ?? peopleError;
   const loading = planLoading || peopleLoading || orderLoading || (id && bagsLoading);
-  const found = !id || order?.ownerUid === uid;
 
   const setupPeople = !!initialOrder && !settings.selfId;
   const readyPeople = setupPeople

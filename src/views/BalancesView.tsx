@@ -12,6 +12,7 @@ import {
   type PairBalance,
 } from '../lib/settle/index.ts';
 import { BalanceTable, MyNet } from './BalanceTable.tsx';
+import { PartnerBalances } from './PartnerBalances.tsx';
 import { ErrorText } from './sheets/fields.tsx';
 import { paymentCents } from './sheets/helpers.ts';
 import { AmountField } from './sheets/paymentFields.tsx';
@@ -168,6 +169,7 @@ export default function BalancesView() {
           )}
         </>
       )}
+      <PartnerBalances />
       <Sheet
         open={selection !== null}
         title={even ? 'Close out' : 'Record payment'}

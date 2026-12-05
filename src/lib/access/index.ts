@@ -8,6 +8,7 @@ export function canReadOrder(
     order.ownerUid === viewer.uid ||
     (viewer.emailVerified &&
       !!viewer.email &&
+      Array.isArray(order.viewerEmails) &&
       order.viewerEmails.includes(viewer.email.toLowerCase()))
   );
 }
