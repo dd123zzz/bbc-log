@@ -149,11 +149,22 @@ export function pairBalances(orders: Order[], peopleOrder: string[]): PairBalanc
     );
 }
 
+export function pairOverpayMessage(from: string, to: string, max: Cents): string {
+  return from + ' can pay ' + to + ' at most ' + formatCents(max) + ' across open orders';
+}
+
 export function settlePairOps(
   orders: Order[],
-  input: { a: string; b: string; at: DateKey; newId: () => string; amountCents?: Cents },
+  input: {
+    a: string;
+    b: string;
+    at: DateKey;
+    newId: () => string;
+    amountCents?: Cents;
+    nameOf?: (id: string) => string;
+  },
 ): WriteOp[] {
-  const { a, b, at, newId, amountCents } = input;
+  const { a, b, at, newId, amountCents, nameOf = (id) => id } = input;
   if (amountCents !== undefined && (!Number.isSafeInteger(amountCents) || amountCents <= 0)) {
     throw new RangeError('Payment amount must be positive whole cents');
   }
@@ -172,9 +183,7 @@ export function settlePairOps(
       throw new RangeError('Debts go both ways between these two; settle in full');
     }
     if (amountCents > total) {
-      throw new RangeError(
-        from + ' can pay ' + to + ' at most ' + formatCents(total) + ' across open orders',
-      );
+      throw new RangeError(pairOverpayMessage(nameOf(from), nameOf(to), total));
     }
   }
 
