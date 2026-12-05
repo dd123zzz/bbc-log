@@ -1,18 +1,18 @@
 // App write | Path | Fields written | Allow condition
 // savePeopleOps (including People setup) | users/{uid} | people, selfId, v | owner + validSettings
 // saveThemeOps | users/{uid} | theme, v | owner + validSettings
-// importBatches | users/{uid}/bags/{bagId} | full Bag, including optional seq | owner + validBag
-// editBag | users/{uid}/bags/{bagId} | roastDate, note | owner + validBag
-// logBrew | users/{uid}/bags/{bagId} | consumedG or portions.{id}.consumedG, lastDoseG | owner + validBag
-// correctWeight | users/{uid}/bags/{bagId} | consumedG or portions.{id}.consumedG | owner + validBag
-// freeze | users/{uid}/bags/{bagId} | portions.{id} | owner + validBag
-// deleteEntry | users/{uid}/bags/{bagId} | consumedG, portions.{id}.consumedG or delete portions.{id} | owner + validBag
+// importBatches | users/{uid}/bags/{bagId} | full Bag, including optional seq | owner + validBag (id == bagId)
+// editBag | users/{uid}/bags/{bagId} | roastDate, note | owner + validBag (id == bagId)
+// logBrew | users/{uid}/bags/{bagId} | consumedG or portions.{id}.consumedG, lastDoseG | owner + validBag (id == bagId)
+// correctWeight | users/{uid}/bags/{bagId} | consumedG or portions.{id}.consumedG | owner + validBag (id == bagId)
+// freeze | users/{uid}/bags/{bagId} | portions.{id} | owner + validBag (id == bagId)
+// deleteEntry | users/{uid}/bags/{bagId} | consumedG, portions.{id}.consumedG or delete portions.{id} | owner + validBag (id == bagId)
 // logBrew, correctWeight, freeze, deleteEntry | users/{uid}/logs/{month} | entries, v | owner + validMonthLog
-// saveOrderOps | orders/{id} | full Order (including people) | owner + validOrder, ownerUid fixed on update
-// saveOrderOps | users/{uid}/bags/{bagId} | full Bag on create, grams/costCents/orderRef/name/roaster on update | owner + validBag
+// saveOrderOps | orders/{id} | full Order (including people) | owner + validOrder (id == doc id), ownerUid fixed on update
+// saveOrderOps | users/{uid}/bags/{bagId} | full Bag on create, grams/costCents/orderRef/name/roaster on update | owner + validBag (id == bagId)
 // saveOrderOps | users/{uid}/bags/{bagId} | delete removed order bag | owner delete
 // saveFirstPlannedOrderOps | same paths and fields as savePeopleOps + saveOrderOps | same conditions in one batch
-// recordPaymentOps, deletePaymentOps, settlePairOps | orders/{id} | payments | owner + validOrder, ownerUid fixed
+// recordPaymentOps, deletePaymentOps, settlePairOps | orders/{id} | payments | owner + validOrder (id == doc id), ownerUid fixed
 
 rules_version = '2';
 
@@ -37,12 +37,12 @@ service cloud.firestore {
         && ref.orderId is string && ref.itemId is string;
     }
 
-    function validBag(d) {
+    function validBag(bagId, d) {
       return d.keys().hasOnly([
         'id', 'seq', 'roaster', 'name', 'distributor', 'roastDate', 'purchased',
         'grams', 'costCents', 'consumedG', 'portions', 'note', 'orderRef', 'archived', 'lastDoseG'
       ])
-        && d.id is string && d.roaster is string && d.name is string
+        && d.id == bagId && d.roaster is string && d.name is string
         && d.distributor is string && d.purchased is string
         && (d.roastDate == null || d.roastDate is string)
         && d.grams is number && d.grams >= 0
@@ -80,12 +80,12 @@ service cloud.firestore {
         && missingOrString(values, 18) && missingOrString(values, 19);
     }
 
-    function validOrder(d) {
+    function validOrder(id, d) {
       return d.keys().hasOnly([
         'id', 'ownerUid', 'viewerEmails', 'title', 'date', 'currency', 'fxRate', 'tariffPct',
         'items', 'extras', 'participants', 'people', 'alloc', 'payments', 'v'
       ])
-        && d.id is string && d.ownerUid is string
+        && d.id == id && d.ownerUid is string
         && validViewerEmails(d.viewerEmails)
         && d.title is string && d.date is string && d.currency is string
         && d.fxRate is number && d.tariffPct is number
@@ -95,7 +95,7 @@ service cloud.firestore {
         && d.v == 1;
     }
 
-    function isListedViewer() {
+    function isApprovedViewer() {
       return request.auth != null
         && request.auth.token.email_verified == true
         && request.auth.token.email is string
@@ -112,7 +112,7 @@ service cloud.firestore {
 
       match /bags/{bagId} {
         allow delete: if isOwner(uid);
-        allow create, update: if isOwner(uid) && validBag(request.resource.data);
+        allow create, update: if isOwner(uid) && validBag(bagId, request.resource.data);
       }
 
       match /logs/{month} {
@@ -122,12 +122,11 @@ service cloud.firestore {
     }
 
     match /orders/{id} {
-      allow read: if isOwner(resource.data.ownerUid);
-      allow read: if isListedViewer();
-      allow create: if isOwner(request.resource.data.ownerUid) && validOrder(request.resource.data);
+      allow read: if resource == null || isOwner(resource.data.ownerUid) || isApprovedViewer();
+      allow create: if isOwner(request.resource.data.ownerUid) && validOrder(id, request.resource.data);
       allow update: if isOwner(resource.data.ownerUid)
         && request.resource.data.ownerUid == resource.data.ownerUid
-        && validOrder(request.resource.data);
+        && validOrder(id, request.resource.data);
       allow delete: if isOwner(resource.data.ownerUid);
     }
   }

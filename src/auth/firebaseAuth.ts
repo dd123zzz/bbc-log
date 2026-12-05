@@ -5,6 +5,7 @@ import {
   signOut,
   type Auth,
 } from 'firebase/auth';
+import { clearIndexedDbPersistence, terminate, type Firestore } from 'firebase/firestore';
 import type { AuthBackend } from './AuthProvider.tsx';
 
 const messages: Readonly<Record<string, string>> = {
@@ -22,7 +23,7 @@ function friendlyError(cause: unknown, fallback: string): Error {
   return new Error(messages[code] ?? fallback, { cause });
 }
 
-export function createFirebaseAuth(auth: Auth): AuthBackend {
+export function createFirebaseAuth(auth: Auth, db: Firestore, reload: () => void): AuthBackend {
   return {
     subscribe(cb, onError) {
       return onIdTokenChanged(
@@ -48,7 +49,16 @@ export function createFirebaseAuth(auth: Auth): AuthBackend {
     },
     async signOut() {
       try {
+        await terminate(db);
+        await clearIndexedDbPersistence(db);
+      } catch (cause) {
+        throw new Error('Could not clear local data. Close other BBC Log tabs and try again.', {
+          cause,
+        });
+      }
+      try {
         await signOut(auth);
+        reload();
       } catch (cause) {
         throw friendlyError(cause, 'Could not sign out. Please try again.');
       }

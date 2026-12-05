@@ -59,3 +59,7 @@ export function getFirebase() {
   services = { auth, db };
   return services;
 }
+
+export function reloadApp() {
+  window.location.reload();
+}

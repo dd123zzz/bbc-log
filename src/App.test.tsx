@@ -23,9 +23,19 @@ const auth = vi.hoisted(() => {
     }),
     popup: vi.fn(async () => listener(user)),
     signOut: vi.fn(async () => listener(null)),
+    terminate: vi.fn(async () => {}),
+    clearPersistence: vi.fn(async () => {}),
+    reload: vi.fn(),
   };
 });
-vi.mock('./firebase.ts', () => ({ getFirebase: () => ({ auth: {} }) }));
+vi.mock('./firebase.ts', () => ({
+  getFirebase: () => ({ auth: {}, db: {} }),
+  reloadApp: auth.reload,
+}));
+vi.mock('firebase/firestore', () => ({
+  terminate: auth.terminate,
+  clearIndexedDbPersistence: auth.clearPersistence,
+}));
 vi.mock('firebase/auth', () => ({
   GoogleAuthProvider: class {},
   onIdTokenChanged: auth.observe,
@@ -79,6 +89,9 @@ describe('Google sign-in', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
     expect(await screen.findByRole('button', { name: 'Sign in with Google' })).toBeTruthy();
     expect(auth.signOut).toHaveBeenCalledTimes(1);
+    expect(auth.terminate).toHaveBeenCalledBefore(auth.clearPersistence);
+    expect(auth.clearPersistence).toHaveBeenCalledBefore(auth.signOut);
+    expect(auth.signOut).toHaveBeenCalledBefore(auth.reload);
   });
 
   it.each([

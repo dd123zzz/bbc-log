@@ -49,9 +49,10 @@ export function AuthProvider({ children, demo = isDemo }: { children: ReactNode;
     };
 
     void Promise.all([import('../firebase.ts'), import('./firebaseAuth.ts')])
-      .then(([{ getFirebase }, { createFirebaseAuth }]) => {
+      .then(([{ getFirebase, reloadApp }, { createFirebaseAuth }]) => {
         if (!active) return;
-        const { subscribe, ...actions } = createFirebaseAuth(getFirebase().auth);
+        const { auth, db } = getFirebase();
+        const { subscribe, ...actions } = createFirebaseAuth(auth, db, reloadApp);
         unsubscribe = subscribe((user) => {
           if (active) setSession({ user, actions });
         }, fail);
