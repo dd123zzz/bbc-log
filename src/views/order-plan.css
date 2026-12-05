@@ -1,0 +1,62 @@
+.orders-overview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.orders-overview > .balances-card {
+  flex: 1 1 16rem;
+  margin-bottom: 0;
+}
+
+.plan-headcount {
+  margin: 0;
+  font-weight: 600;
+}
+
+.plan-coffee {
+  display: grid;
+  gap: 12px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.plan-coffee legend {
+  padding: 0 0 8px;
+  font-weight: 600;
+}
+
+.plan-coffee__fields,
+.plan-result {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 12px;
+}
+
+.plan-coffee > button {
+  justify-self: start;
+}
+
+.plan-result {
+  margin: 0;
+  padding: 12px 0;
+  border-block: 1px solid var(--hairline);
+}
+
+.plan-result dt {
+  color: var(--text-2);
+  font-size: var(--fs-footnote);
+}
+
+.plan-result dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.plan-result__next {
+  grid-column: 1 / -1;
+}

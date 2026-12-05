@@ -51,7 +51,7 @@ async function pairs() {
   return within(await screen.findByRole('list', { name: 'Settle up' }));
 }
 
-function buttonFor(label: string, button = 'Record') {
+function buttonFor(label: string, button: string) {
   return within(screen.getByText(label).closest('li')!).getByRole('button', { name: button });
 }
 
@@ -71,7 +71,7 @@ it('shows the O1 card and row net, then updates balances after one single-op com
     'D pays Me $10.00 · 1 order',
   ]);
   expect(screen.getByText("You're owed $35.00")).toBeTruthy();
-  fireEvent.click(buttonFor('C pays Me $25.00 · 1 order'));
+  fireEvent.click(buttonFor('C pays Me $25.00 · 1 order', 'Record C pays Me $25.00'));
   const form = within(screen.getByRole('dialog', { name: 'Record payment' }));
   expect(form.getByLabelText<HTMLInputElement>('Amount ($)').value).toBe('25.00');
   fireEvent.click(form.getByRole('button', { name: 'Save' }));
@@ -87,7 +87,7 @@ it('shows the O1 card and row net, then updates balances after one single-op com
 it('validates the amount across O2 and O3 then records $20.00 with two ops in one commit', async () => {
   const commit = await renderOrders([o2, o3]);
   await pairs();
-  fireEvent.click(buttonFor('C pays Me $20.00 · 2 orders'));
+  fireEvent.click(buttonFor('C pays Me $20.00 · 2 orders', 'Record C pays Me $20.00'));
   const form = within(screen.getByRole('dialog', { name: 'Record payment' }));
   const amount = form.getByLabelText<HTMLInputElement>('Amount ($)');
   expect(amount.value).toBe('20.00');
@@ -109,7 +109,7 @@ it('closes out the two even order debts without moving money, in one commit', as
   const commit = await renderOrders([o6, o7]);
   await pairs();
   const line = 'Me and B are even · 2 orders to close';
-  fireEvent.click(buttonFor(line, 'Close out'));
+  fireEvent.click(buttonFor(line, 'Close out Me and B'));
   const confirmation = within(screen.getByRole('dialog', { name: 'Close out' }));
   expect(
     confirmation.getByText('Record offsetting payments on 2 orders? No money changes hands.'),
@@ -134,7 +134,7 @@ it('fixes the amount and records both directions when an offset leaves money owe
     paidOrder('more', o7.date, ['A', 'B'], 20, [['A', 4000]]),
   ]);
   await pairs();
-  fireEvent.click(buttonFor('B pays Me $10.00 · 2 orders'));
+  fireEvent.click(buttonFor('B pays Me $10.00 · 2 orders', 'Record B pays Me $10.00'));
   const form = within(screen.getByRole('dialog', { name: 'Record payment' }));
   const amount = form.getByLabelText<HTMLInputElement>('Amount ($)');
   expect(amount.value).toBe('10.00');

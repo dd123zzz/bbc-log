@@ -60,7 +60,7 @@ it('records and deletes a seller payment in one batch each, restoring the origin
   expect(commit).toHaveBeenCalledTimes(1);
   expect(commit.mock.calls[0][0]).toHaveLength(1);
 
-  fireEvent.click(list.getByRole('button', { name: 'Delete' }));
+  fireEvent.click(list.getByRole('button', { name: 'Delete payment Me to Seller $20.00' }));
   const confirmation = within(screen.getByRole('dialog', { name: 'Delete payment' }));
   expect(confirmation.getByText('Delete this $20.00 payment?')).toBeTruthy();
   fireEvent.click(confirmation.getByRole('button', { name: 'Delete payment' }));

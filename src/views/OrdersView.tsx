@@ -5,6 +5,7 @@ import { useOrderBalances } from '../hooks/useOrderBalances.ts';
 import { usePeople } from '../hooks/usePeople.ts';
 import { formatCents } from '../lib/format/index.ts';
 import { MyNet } from './BalanceTable.tsx';
+import './order-plan.css';
 import './views.css';
 
 export default function OrdersView() {
@@ -23,16 +24,21 @@ export default function OrdersView() {
         title="Orders"
         action={{ label: 'New order', icon: <PlusIcon />, onClick: () => navigate('/orders/new') }}
       />
-      {!loading && !peopleLoading && !error && (
-        <Card className="balances-card">
-          <Link to="/balances" className="balances-card__link">
-            <span>Balances</span>{' '}
-            <MyNet net={selfId && Object.hasOwn(totals, selfId) ? totals[selfId] : 0} />
-            <span aria-hidden="true">›</span>
-          </Link>
-          {hasInvalidOrders && <p className="hint">Some orders couldn't be included.</p>}
-        </Card>
-      )}
+      <div className="orders-overview">
+        {!loading && !peopleLoading && !error && (
+          <Card className="balances-card">
+            <Link to="/balances" className="balances-card__link">
+              <span>Balances</span>{' '}
+              <MyNet net={selfId && Object.hasOwn(totals, selfId) ? totals[selfId] : 0} />
+              <span aria-hidden="true">›</span>
+            </Link>
+            {hasInvalidOrders && <p className="hint">Some orders couldn't be included.</p>}
+          </Card>
+        )}
+        <Link className="btn btn--secondary" to="/orders/plan">
+          Plan an order
+        </Link>
+      </div>
       {error && (
         <p role="alert" className="banner">
           {error.message}

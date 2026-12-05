@@ -5,7 +5,12 @@ import { useOrderBalances } from '../hooks/useOrderBalances.ts';
 import { usePaymentCommit } from '../hooks/usePaymentCommit.ts';
 import { usePeople } from '../hooks/usePeople.ts';
 import { formatCents } from '../lib/format/index.ts';
-import { pairBalances, settlePairOps, type PairBalance } from '../lib/settle/index.ts';
+import {
+  pairBalances,
+  pairOverpayMessage,
+  settlePairOps,
+  type PairBalance,
+} from '../lib/settle/index.ts';
 import { BalanceTable, MyNet } from './BalanceTable.tsx';
 import { ErrorText } from './sheets/fields.tsx';
 import { paymentCents } from './sheets/helpers.ts';
@@ -74,12 +79,17 @@ export default function BalancesView() {
             'These order debts changed. Close this sheet and choose the current balance.',
           );
         }
+        const amountCents = bothWays ? undefined : paymentCents(amount);
+        if (amountCents !== undefined && amountCents > selection.amountCents) {
+          throw new RangeError(pairOverpayMessage(name(a), name(b), selection.amountCents));
+        }
         return settlePairOps(validOrders, {
           a,
           b,
           at,
           newId,
-          ...(bothWays ? {} : { amountCents: paymentCents(amount) }),
+          nameOf: name,
+          ...(amountCents === undefined ? {} : { amountCents }),
         });
       },
       () => setSelection(null),
@@ -130,7 +140,16 @@ export default function BalancesView() {
                       key={JSON.stringify([from, to])}
                       title={title}
                       actions={
-                        <Button variant="secondary" disabled={pending} onClick={() => open(pair)}>
+                        <Button
+                          variant="secondary"
+                          disabled={pending}
+                          aria-label={
+                            amountCents === 0
+                              ? `Close out ${name(from)} and ${name(to)}`
+                              : `Record ${name(from)} pays ${name(to)} ${formatCents(amountCents)}`
+                          }
+                          onClick={() => open(pair)}
+                        >
                           {amountCents === 0 ? 'Close out' : 'Record'}
                         </Button>
                       }

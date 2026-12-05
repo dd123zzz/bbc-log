@@ -8,11 +8,13 @@ export function SegmentedControl<T extends string>({
   value,
   onChange,
   label,
+  disabled = false,
 }: {
   options: SegmentOption<T>[];
   value: T;
   onChange: (value: T) => void;
   label: string;
+  disabled?: boolean;
 }) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const index = Math.max(
@@ -51,6 +53,7 @@ export function SegmentedControl<T extends string>({
           }}
           type="button"
           role="radio"
+          disabled={disabled}
           aria-checked={i === index}
           tabIndex={i === index ? 0 : -1}
           className="segmented__option"

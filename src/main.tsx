@@ -6,12 +6,14 @@ import App from './App.tsx';
 import { AuthProvider } from './auth/AuthProvider.tsx';
 import AuthGate from './auth/AuthGate.tsx';
 import { RepoProvider } from './data/RepoProvider.tsx';
+import { ThemeSync } from './components/ThemeSync.tsx';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <AuthProvider>
       <AuthGate>
         <RepoProvider>
+          <ThemeSync />
           <App />
         </RepoProvider>
       </AuthGate>
