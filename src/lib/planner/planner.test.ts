@@ -91,7 +91,7 @@ describe('planner', () => {
       title: 'Planned order',
       date: '2026-12-04',
       ownerUid: 'u',
-      viewerEmails: [],
+      viewerUids: [],
       currency: 'USD',
       fxRate: 1,
       tariffPct: 0,

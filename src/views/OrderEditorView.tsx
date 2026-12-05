@@ -202,7 +202,7 @@ function Editor({
         : (initialOrder ?? {
             id: '',
             ownerUid: uid,
-            viewerEmails: [],
+            viewerUids: [],
             title: '',
             date: today,
             currency: 'USD',
@@ -330,15 +330,9 @@ function Editor({
     try {
       const { newId } = makeUsageCtx(uid);
       const id = original?.id ?? initialOrder?.id ?? newId();
-      const viewerEmails = people.flatMap((person) =>
-        person.id !== selfId && person.email && order.participants.includes(person.id)
-          ? [person.email]
-          : [],
-      );
       const orderToSave = {
         ...order,
         id,
-        viewerEmails,
         payments: original?.payments ?? order.payments,
         ...(original?.people ? { people: original.people } : {}),
       };

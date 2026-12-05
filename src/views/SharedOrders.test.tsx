@@ -17,9 +17,9 @@ const shared: Order = {
   title: 'Shared coffee order',
   people: {
     o: { name: 'Daniel', initials: 'D' },
-    d: { name: 'Me', initials: 'ME', email: 'demo@example.com' },
+    d: { name: 'Me', initials: 'ME', email: 'demo@example.com', uid: 'demo' },
   },
-  viewerEmails: ['demo@example.com'],
+  viewerUids: ['demo'],
 };
 
 const unrelated: Order = {
@@ -27,7 +27,7 @@ const unrelated: Order = {
   id: 'unrelated',
   title: 'Unrelated order',
   ownerUid: 'someone-else',
-  viewerEmails: ['other@example.com'],
+  viewerUids: ['other'],
 };
 
 async function seedOrders(...orders: Order[]) {
@@ -60,7 +60,7 @@ it('shows an $80 order and its $40 share read-only, then shows the viewer’s ba
     .filter(([path]) => path === 'orders')
     .map((call) => call[2]?.where);
   expect(queries).toContainEqual([['ownerUid', '==', 'demo']]);
-  expect(queries).toContainEqual([['viewerEmails', 'array-contains', 'demo@example.com']]);
+  expect(queries).toContainEqual([['viewerUids', 'array-contains', 'demo']]);
   fireEvent.click(list.getByRole('link', { name: /Shared coffee order/ }));
 
   await screen.findByRole('heading', { name: 'Shared coffee order' });
@@ -105,7 +105,7 @@ it('nets opposite debts for the same owner without combining other owners’ ord
     ...shared,
     ...paidOrder('reverse', '2026-12-05', ['o', 'd'], 100, [['d', 5600]]),
     ownerUid: shared.ownerUid,
-    viewerEmails: shared.viewerEmails,
+    viewerUids: shared.viewerUids,
   };
   open(await seedOrders(shared, reverse, other), '/balances');
   const daniel = within(await screen.findByRole('region', { name: 'With Daniel' }));

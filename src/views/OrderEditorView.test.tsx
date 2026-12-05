@@ -15,9 +15,9 @@ afterEach(cleanup);
 
 const people: Person[] = [
   { id: 'A', name: 'A', initials: 'AA', email: 'owner@example.com' },
-  { id: 'B', name: 'B', initials: 'BB', email: 'b@example.com' },
+  { id: 'B', name: 'B', initials: 'BB', email: 'b@example.com', uid: 'uid-b' },
   { id: 'C', name: 'C', initials: 'CC' },
-  { id: 'D', name: 'D', initials: 'DD', email: 'd@example.com' },
+  { id: 'D', name: 'D', initials: 'DD', email: 'd@example.com', uid: 'uid-d' },
 ];
 
 async function seeded() {
@@ -117,12 +117,12 @@ it('creates Order 1 through the editor in one batch and shows the proven shares 
   expect(commit).toHaveBeenCalledTimes(1);
   expect(commit.mock.calls[0][0]).toHaveLength(3);
   const [order] = Object.values(await repo.getCollection<Order>('orders'));
-  expect(order.viewerEmails).toEqual(['b@example.com', 'd@example.com']);
+  expect(order.viewerUids).toEqual(['uid-b', 'uid-d']);
   expect(order.people).toEqual({
     A: { name: 'A', initials: 'AA', email: 'owner@example.com' },
-    B: { name: 'B', initials: 'BB', email: 'b@example.com' },
+    B: { name: 'B', initials: 'BB', email: 'b@example.com', uid: 'uid-b' },
     C: { name: 'C', initials: 'CC' },
-    D: { name: 'D', initials: 'DD', email: 'd@example.com' },
+    D: { name: 'D', initials: 'DD', email: 'd@example.com', uid: 'uid-d' },
   });
   await act(() => repo.commit([{ kind: 'update', path: 'users/demo', fields: { people: [] } }]));
   expectShares();
@@ -158,7 +158,7 @@ it('preserves 10 g left after a title edit and blocks an allocation below usage'
     id: 'order-1',
     title: 'Coffee order',
     ownerUid: 'demo',
-    viewerEmails: [],
+    viewerUids: [],
     currency: 'USD',
     date: '2026-12-04',
     fxRate: 1,

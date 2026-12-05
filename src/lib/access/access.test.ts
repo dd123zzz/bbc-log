@@ -5,29 +5,32 @@ import { canReadOrder, viewerPersonId } from './index.ts';
 const order = {
   ...paidOrder('order', '2026-12-04', ['a', 'b'], 80, [['a', 8000]]),
   ownerUid: 'owner',
-  viewerEmails: ['b@example.com'],
+  viewerUids: ['uid-b'],
   people: {
     a: { name: 'A', initials: 'A' },
-    b: { name: 'B', initials: 'B', email: 'b@example.com' },
+    b: { name: 'B', initials: 'B', email: 'b@example.com', uid: 'uid-b' },
   },
 };
 
 it.each([
-  ['owner', { uid: 'owner', email: null, emailVerified: false }, true],
-  ['listed and verified', { uid: 'partner', email: 'b@example.com', emailVerified: true }, true],
-  [
-    'listed with different casing',
-    { uid: 'partner', email: 'B@Example.com', emailVerified: true },
-    true,
-  ],
-  ['unverified', { uid: 'partner', email: 'b@example.com', emailVerified: false }, false],
-  ['unlisted', { uid: 'partner', email: 'c@example.com', emailVerified: true }, false],
+  ['the owner', { uid: 'owner' }, true],
+  ['a listed account', { uid: 'uid-b' }, true],
+  ['an unlisted account with the same email', { uid: 'other', email: 'b@example.com' }, false],
 ])('checks whether %s can read an order', (_description, viewer, allowed) => {
-  expect(canReadOrder(order, viewer)).toBe(allowed);
+  expect(canReadOrder(order, viewer.uid)).toBe(allowed);
 });
 
-it('finds a participant by case-insensitive snapshot email', () => {
-  expect(viewerPersonId(order, 'B@Example.com')).toBe('b');
-  expect(viewerPersonId(order, 'c@example.com')).toBeUndefined();
-  expect(viewerPersonId({ ...order, people: undefined }, 'b@example.com')).toBeUndefined();
+it('ignores legacy viewer emails', () => {
+  const legacy = { ...order, viewerEmails: ['b@example.com'] };
+  expect(canReadOrder(legacy, 'other')).toBe(false);
+  const withoutViewerUids = { ...legacy } as Partial<typeof legacy>;
+  delete withoutViewerUids.viewerUids;
+  expect(canReadOrder(withoutViewerUids as typeof order, 'uid-b')).toBe(false);
+  expect(canReadOrder(withoutViewerUids as typeof order, 'owner')).toBe(true);
+});
+
+it('finds a participant by snapshot uid', () => {
+  expect(viewerPersonId(order, 'uid-b')).toBe('b');
+  expect(viewerPersonId(order, 'b@example.com')).toBeUndefined();
+  expect(viewerPersonId({ ...order, people: undefined }, 'uid-b')).toBeUndefined();
 });

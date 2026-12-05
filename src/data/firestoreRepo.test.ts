@@ -136,7 +136,7 @@ it('translates collection constraints and forwards document and collection cache
       where: [
         ['ownerUid', '==', 'me'],
         ['__id', '>=', 'a'],
-        ['viewerEmails', 'array-contains', 'me@example.com'],
+        ['viewerUids', 'array-contains', 'uid-me'],
       ],
     }),
   ).toBe(unsubscribe);
@@ -145,7 +145,7 @@ it('translates collection constraints and forwards document and collection cache
   const clauses = [
     ['ownerUid', '==', 'me'],
     ['documentId', '>=', 'a'],
-    ['viewerEmails', 'array-contains', 'me@example.com'],
+    ['viewerUids', 'array-contains', 'uid-me'],
   ];
   expect(sdk.where.mock.calls).toEqual(clauses);
   expect(sdk.query).toHaveBeenCalledExactlyOnceWith('collection:orders', ...clauses);

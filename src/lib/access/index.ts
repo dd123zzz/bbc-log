@@ -1,23 +1,17 @@
 import type { Order } from '../../types.ts';
 
 export function canReadOrder(
-  order: Pick<Order, 'ownerUid' | 'viewerEmails'>,
-  viewer: { uid: string; email: string | null; emailVerified: boolean },
+  order: Pick<Order, 'ownerUid' | 'viewerUids'>,
+  viewerUid: string,
 ): boolean {
   return (
-    order.ownerUid === viewer.uid ||
-    (viewer.emailVerified &&
-      !!viewer.email &&
-      Array.isArray(order.viewerEmails) &&
-      order.viewerEmails.includes(viewer.email.toLowerCase()))
+    order.ownerUid === viewerUid ||
+    (Array.isArray(order.viewerUids) && order.viewerUids.includes(viewerUid))
   );
 }
 
-export function viewerPersonId(order: Order, email: string | null): string | undefined {
-  if (!email || !order.people) return undefined;
-  const lower = email.toLowerCase();
+export function viewerPersonId(order: Order, viewerUid: string): string | undefined {
+  if (!viewerUid || !order.people) return undefined;
   const people = order.people;
-  return order.participants.find(
-    (id) => Object.hasOwn(people, id) && people[id].email?.toLowerCase() === lower,
-  );
+  return order.participants.find((id) => Object.hasOwn(people, id) && people[id].uid === viewerUid);
 }

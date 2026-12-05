@@ -15,22 +15,21 @@ export function useOrders() {
 export function useOrder(id?: string) {
   const { user } = useAuth();
   const result = useDoc<Order>(id ? 'orders/' + id : null);
-  const data = result.data && user && canReadOrder(result.data, user) ? result.data : null;
+  const data = result.data && user && canReadOrder(result.data, user.uid) ? result.data : null;
   return { ...result, data };
 }
 
 export function useSharedOrders() {
   const { user } = useAuth();
-  const email = user?.emailVerified ? user.email.toLowerCase() : '';
   const { data, loading, error } = useCollection<Order>(
-    email ? 'orders' : null,
-    email ? [['viewerEmails', 'array-contains', email]] : undefined,
+    user ? 'orders' : null,
+    user ? [['viewerUids', 'array-contains', user.uid]] : undefined,
   );
   const orders = useMemo(
     () =>
       user
         ? Object.values(data).filter(
-            (order) => order.ownerUid !== user.uid && canReadOrder(order, user),
+            (order) => order.ownerUid !== user.uid && canReadOrder(order, user.uid),
           )
         : [],
     [data, user],

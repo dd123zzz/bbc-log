@@ -30,7 +30,7 @@ const people = ['A', 'B', 'C', 'D'];
 const order1: Order = {
   id: 'order-1',
   ownerUid: 'u',
-  viewerEmails: [],
+  viewerUids: [],
   title: 'Coffee order',
   date: '2026-12-04',
   currency: 'USD',
@@ -411,11 +411,21 @@ describe('saving an existing order', () => {
   });
 });
 
-it('normalizes and de-duplicates order viewer emails', () => {
-  const order = { ...order1, viewerEmails: ['Friend@EXAMPLE.com', 'friend@example.com'] };
-  const [write] = saveOrderOps('u', order, 'A', { newBagId: (id) => id, existingBags: [] });
-  expect(write).toMatchObject({ kind: 'set', data: { viewerEmails: ['friend@example.com'] } });
-  expect(order.viewerEmails).toEqual(['Friend@EXAMPLE.com', 'friend@example.com']);
+it('grants access to linked participants and drops legacy viewer emails when re-saving', () => {
+  const order = { ...order1, viewerUids: ['old-uid'], viewerEmails: ['legacy@example.com'] };
+  const [write] = saveOrderOps('u', order, 'A', {
+    newBagId: (id) => id,
+    existingBags: [],
+    people: [
+      { id: 'A', name: 'Me', initials: 'ME', uid: 'u' },
+      { id: 'B', name: 'B', initials: 'B', uid: 'uid-b' },
+      { id: 'C', name: 'C', initials: 'C', email: 'c@example.com' },
+      { id: 'E', name: 'E', initials: 'E', uid: 'uid-e' },
+    ],
+  });
+  expect(write).toMatchObject({ kind: 'set', data: { viewerUids: ['uid-b'] } });
+  expect(write.kind === 'set' && write.data).not.toHaveProperty('viewerEmails');
+  expect(order.viewerUids).toEqual(['old-uid']);
 });
 
 it('snapshots current participant names, initials and emails, and keeps a removed person’s name', () => {

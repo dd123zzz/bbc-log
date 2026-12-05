@@ -8,6 +8,7 @@ export interface Person {
   name: string;
   initials: string;
   email?: string;
+  uid?: string;
 }
 
 export interface Portion {
@@ -92,7 +93,7 @@ export interface Payment {
 export interface Order {
   id: string;
   ownerUid: string;
-  viewerEmails: string[];
+  viewerUids: string[];
   title: string;
   date: DateKey;
   currency: string;
@@ -103,9 +104,25 @@ export interface Order {
   extras: OrderExtra[];
   /** Person IDs in display order. */
   participants: string[];
-  people?: Record<string, { name: string; initials: string; email?: string }>;
+  people?: Record<string, { name: string; initials: string; email?: string; uid?: string }>;
   /** Grams by item ID and then person ID. */
   alloc: Record<string, Record<string, Grams>>;
   payments: Payment[];
+  v: 1;
+}
+
+export type InviteStatus = 'open' | 'claimed' | 'approved' | 'rejected' | 'revoked';
+
+export interface Invite {
+  code: string;
+  ownerUid: string;
+  ownerName: string;
+  personId: string;
+  personName: string;
+  status: InviteStatus;
+  createdAt: string;
+  claimedUid?: string;
+  /** Display only. */
+  claimedEmail?: string;
   v: 1;
 }

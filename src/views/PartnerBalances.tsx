@@ -13,12 +13,12 @@ interface OwnerOrders {
   ordersByViewer: Map<string, Order[]>;
 }
 
-function sharedBalances(orders: Order[], email: string) {
+function sharedBalances(orders: Order[], viewerUid: string) {
   const byOwner = new Map<string, OwnerOrders>();
   let incomplete = false;
   const datedOrders = orders.filter((order) => typeof order.date === 'string');
   for (const order of datedOrders.toSorted((a, b) => a.date.localeCompare(b.date))) {
-    const viewerId = viewerPersonId(order, email);
+    const viewerId = viewerPersonId(order, viewerUid);
     if (!viewerId) {
       incomplete = true;
       continue;
@@ -57,9 +57,9 @@ export function PartnerBalances() {
       </p>
     );
   if (loading) return <p className="empty">Loading shared balances…</p>;
-  if (!orders.length || !user?.email) return null;
+  if (!orders.length || !user) return null;
 
-  const { byOwner, incomplete } = sharedBalances(orders, user.email);
+  const { byOwner, incomplete } = sharedBalances(orders, user.uid);
   return (
     <>
       {[...byOwner].map(([uid, { name, names, ordersByViewer }]) => {

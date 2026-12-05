@@ -241,23 +241,44 @@ export function saveOrderOps(
     if (existing.has(ref.itemId)) throw new SplitError('Duplicate bags for item ' + ref.itemId);
     existing.set(ref.itemId, bag);
   }
-  const viewerEmails = [...new Set(order.viewerEmails.map((email) => email.trim().toLowerCase()))];
+  const viewerUids = new Set<string>();
   const currentPeople = new Map(opts.people?.map((person) => [person.id, person]));
   const people = Object.fromEntries(
     order.participants.flatMap((id) => {
       const snapshot =
         order.people && Object.hasOwn(order.people, id) ? order.people[id] : undefined;
-      const person = currentPeople.get(id) ?? snapshot;
+      const current = currentPeople.get(id);
+      const person = current ?? snapshot;
       if (!person) return [];
       const { name, initials, email } = person;
-      return [[id, { name, initials, ...(email === undefined ? {} : { email }) }]];
+      const accountUid = opts.people ? current?.uid : snapshot?.uid;
+      if (id !== meId && accountUid && accountUid !== uid && accountUid !== order.ownerUid) {
+        viewerUids.add(accountUid);
+      }
+      return [
+        [
+          id,
+          {
+            name,
+            initials,
+            ...(email === undefined ? {} : { email }),
+            ...(accountUid === undefined ? {} : { uid: accountUid }),
+          },
+        ],
+      ];
     }),
   );
+  const data = { ...order } as Order & { viewerEmails?: unknown };
+  delete data.viewerEmails;
   const ops: WriteOp[] = [
     {
       kind: 'set',
       path: 'orders/' + order.id,
-      data: { ...order, viewerEmails, ...(opts.people || order.people ? { people } : {}) },
+      data: {
+        ...data,
+        viewerUids: [...viewerUids],
+        ...(opts.people || order.people ? { people } : {}),
+      },
     },
   ];
   const bags = myBags(order, meId, {

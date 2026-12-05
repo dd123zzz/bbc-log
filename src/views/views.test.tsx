@@ -217,7 +217,7 @@ it('edits an order bag in one update and links to the current order title', asyn
   const order: Order = {
     id: 'order-1',
     ownerUid: 'demo',
-    viewerEmails: [],
+    viewerUids: [],
     title: 'Current title',
     date: '2026-12-04',
     currency: 'USD',

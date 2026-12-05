@@ -52,7 +52,7 @@ it('blocks removing a person used by an order', async () => {
   const order: Order = {
     id: 'order',
     ownerUid: 'demo',
-    viewerEmails: [],
+    viewerUids: [],
     title: 'Group order',
     date: '2026-12-04',
     currency: 'USD',

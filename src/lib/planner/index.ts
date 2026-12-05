@@ -98,7 +98,7 @@ export function planToOrder({ coffees, people }: Plan, opts: PlanOrderOptions): 
     title: opts.title,
     date: opts.date,
     ownerUid: opts.ownerUid,
-    viewerEmails: [],
+    viewerUids: [],
     currency: 'USD',
     fxRate: 1,
     tariffPct: 0,
