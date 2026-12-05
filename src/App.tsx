@@ -6,6 +6,7 @@ import OrdersView from './views/OrdersView.tsx';
 import StatsView from './views/StatsView.tsx';
 import BagView from './views/BagView.tsx';
 import ImportView from './views/ImportView.tsx';
+import PeopleView from './views/PeopleView.tsx';
 import SettingsView from './views/SettingsView.tsx';
 
 export function AppLayout() {
@@ -32,6 +33,7 @@ export default function App() {
           <Route path="/bag/:id" element={<BagView />} />
           <Route path="/import" element={<ImportView />} />
           <Route path="/settings" element={<SettingsView />} />
+          <Route path="/settings/people" element={<PeopleView />} />
           <Route path="*" element={<Navigate to="/shelf" replace />} />
         </Route>
       </Routes>

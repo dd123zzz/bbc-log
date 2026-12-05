@@ -180,3 +180,9 @@ textarea.field__input {
   height: 24px;
   flex: none;
 }
+
+.sheet-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
