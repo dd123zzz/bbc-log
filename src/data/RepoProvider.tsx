@@ -1,0 +1,77 @@
+/* eslint-disable react-refresh/only-export-components */
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createMemoryRepo } from './memoryRepo.ts';
+import type { Repo, WhereClause } from './repo.ts';
+
+const RepoContext = createContext<Repo | null>(null);
+
+export function RepoProvider({ children, repo: provided }: { children: ReactNode; repo?: Repo }) {
+  // Until Stage 6 the only backend is the in-memory/localStorage repo.
+  const repo = useMemo(() => provided ?? createMemoryRepo(), [provided]);
+  return <RepoContext.Provider value={repo}>{children}</RepoContext.Provider>;
+}
+
+export function useRepo(): Repo {
+  const repo = useContext(RepoContext);
+  if (!repo) throw new Error('useRepo must be used inside <RepoProvider>');
+  return repo;
+}
+
+export interface Loadable<T> {
+  data: T;
+  loading: boolean;
+  error: Error | null;
+}
+
+interface State<T> {
+  key: string;
+  data: T;
+  error: Error | null;
+}
+
+export function useDoc<T>(path: string | null): Loadable<T | null> {
+  const repo = useRepo();
+  const [state, setState] = useState<State<T | null> | null>(null);
+  useEffect(() => {
+    if (path === null) return;
+    return repo.subscribeDoc<T>(
+      path,
+      (data) => setState({ key: path, data, error: null }),
+      (error) => setState({ key: path, data: null, error }),
+    );
+  }, [repo, path]);
+  const ready = path !== null && state?.key === path;
+  return {
+    data: ready ? state.data : null,
+    loading: path !== null && !ready,
+    error: ready ? state.error : null,
+  };
+}
+
+const NONE = {};
+
+export function useCollection<T>(
+  path: string | null,
+  where?: WhereClause[],
+): Loadable<Record<string, T>> {
+  const repo = useRepo();
+  const whereKey = JSON.stringify(where ?? []);
+  const key = `${path}|${whereKey}`;
+  const [state, setState] = useState<State<Record<string, T>> | null>(null);
+  useEffect(() => {
+    if (path === null) return;
+    const w = JSON.parse(whereKey) as WhereClause[];
+    return repo.subscribeCollection<T>(
+      path,
+      (data) => setState({ key, data, error: null }),
+      { where: w },
+      (error) => setState({ key, data: NONE as Record<string, T>, error }),
+    );
+  }, [repo, path, whereKey, key]);
+  const ready = path !== null && state?.key === key;
+  return {
+    data: ready ? state.data : (NONE as Record<string, T>),
+    loading: path !== null && !ready,
+    error: ready ? state.error : null,
+  };
+}
