@@ -13,6 +13,9 @@
   --on-accent: #ffffff;
   --frozen: #3d8fd1;
   --positive: #2f8f5b;
+  --age-rest: #b7791f;
+  --age-peak: #2f8f5b;
+  --age-past: #8c857e;
   --negative: #c2453d;
 
   --elev-1: 0 1px 2px rgba(0, 0, 0, 0.06), 0 2px 8px rgba(0, 0, 0, 0.05);
@@ -54,6 +57,9 @@
     --on-accent: #1c1a18;
     --frozen: #7bb8ea;
     --positive: #5cc48a;
+    --age-rest: #e3b341;
+    --age-peak: #5cc48a;
+    --age-past: #8f8880;
     --negative: #f07a70;
     --elev-1: 0 1px 2px rgba(0, 0, 0, 0.12), 0 2px 8px rgba(0, 0, 0, 0.1);
     --elev-2: 0 2px 6px rgba(0, 0, 0, 0.16), 0 10px 30px rgba(0, 0, 0, 0.24);
@@ -75,6 +81,9 @@
   --on-accent: #1c1a18;
   --frozen: #7bb8ea;
   --positive: #5cc48a;
+  --age-rest: #e3b341;
+  --age-peak: #5cc48a;
+  --age-past: #8f8880;
   --negative: #f07a70;
   --elev-1: 0 1px 2px rgba(0, 0, 0, 0.12), 0 2px 8px rgba(0, 0, 0, 0.1);
   --elev-2: 0 2px 6px rgba(0, 0, 0, 0.16), 0 10px 30px rgba(0, 0, 0, 0.24);
@@ -95,6 +104,9 @@
   --on-accent: #ffffff;
   --frozen: #3d8fd1;
   --positive: #2f8f5b;
+  --age-rest: #b7791f;
+  --age-peak: #2f8f5b;
+  --age-past: #8c857e;
   --negative: #c2453d;
   --elev-1: 0 1px 2px rgba(0, 0, 0, 0.06), 0 2px 8px rgba(0, 0, 0, 0.05);
   --elev-2: 0 2px 6px rgba(0, 0, 0, 0.08), 0 10px 30px rgba(0, 0, 0, 0.12);

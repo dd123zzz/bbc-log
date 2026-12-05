@@ -4,6 +4,8 @@ import ShelfView from './views/ShelfView.tsx';
 import FreezerView from './views/FreezerView.tsx';
 import OrdersView from './views/OrdersView.tsx';
 import StatsView from './views/StatsView.tsx';
+import BagView from './views/BagView.tsx';
+import ImportView from './views/ImportView.tsx';
 import SettingsView from './views/SettingsView.tsx';
 
 export function AppLayout() {
@@ -27,6 +29,8 @@ export default function App() {
           <Route path="/freezer" element={<FreezerView />} />
           <Route path="/orders" element={<OrdersView />} />
           <Route path="/stats" element={<StatsView />} />
+          <Route path="/bag/:id" element={<BagView />} />
+          <Route path="/import" element={<ImportView />} />
           <Route path="/settings" element={<SettingsView />} />
           <Route path="*" element={<Navigate to="/shelf" replace />} />
         </Route>

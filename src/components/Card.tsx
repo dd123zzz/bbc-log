@@ -1,4 +1,5 @@
 import type { HTMLAttributes, ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import './Card.css';
 
 export function Card({ className = '', ...rest }: HTMLAttributes<HTMLDivElement>) {
@@ -13,18 +14,43 @@ export function ListRow({
   title,
   detail,
   trailing,
+  to,
+  onClick,
+  actions,
 }: {
   title: ReactNode;
   detail?: ReactNode;
   trailing?: ReactNode;
+  /** Makes the row a link. */
+  to?: string;
+  /** Makes the row a button. */
+  onClick?: () => void;
+  /** Extra controls beside the row's main action (kept outside it so they are not nested). */
+  actions?: ReactNode;
 }) {
-  return (
-    <li className="list-row">
+  const body = (
+    <>
       <div className="list-row__main">
         <span className="list-row__title">{title}</span>
         {detail != null && <span className="list-row__detail">{detail}</span>}
       </div>
       {trailing != null && <span className="list-row__trailing tabular">{trailing}</span>}
+    </>
+  );
+  return (
+    <li className="list-row">
+      {to !== undefined ? (
+        <Link to={to} className="list-row__action">
+          {body}
+        </Link>
+      ) : onClick ? (
+        <button type="button" className="list-row__action" onClick={onClick}>
+          {body}
+        </button>
+      ) : (
+        <div className="list-row__action">{body}</div>
+      )}
+      {actions}
     </li>
   );
 }

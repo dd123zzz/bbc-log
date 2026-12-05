@@ -1,41 +1,65 @@
-import { useState } from 'react';
-import {
-  Button,
-  Card,
-  Fab,
-  LargeTitle,
-  ListGroup,
-  ListRow,
-  SegmentedControl,
-  Sheet,
-} from '../components/index.ts';
+import { useMemo, useState } from 'react';
+import { Card, Fab, LargeTitle, ListGroup } from '../components/index.ts';
+import { useBags } from '../hooks/useBags.ts';
+import { useToday } from '../hooks/useToday.ts';
+import { groupBags } from '../lib/shelf/index.ts';
+import { BagRow } from './BagRow.tsx';
+import { LogBrewSheet } from './sheets/LogBrewSheet.tsx';
+import './views.css';
 
 export default function ShelfView() {
-  const [open, setOpen] = useState(false);
-  const [where, setWhere] = useState<'shelf' | 'frozen'>('shelf');
+  const { bags, loading } = useBags();
+  const today = useToday();
+  const { active, finished } = useMemo(() => groupBags(bags), [bags]);
+  const [logging, setLogging] = useState(false);
+  const [showFinished, setShowFinished] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
   return (
     <>
       <LargeTitle title="Shelf" />
-      <Card>
-        <ListGroup>
-          <ListRow title="Sample row one" detail="Placeholder detail" trailing="12.0 g" />
-          <ListRow title="Sample row two" detail="Placeholder detail" trailing="18.5 g" />
-          <ListRow title="Sample row three" detail="Placeholder detail" trailing="20.0 g" />
-        </ListGroup>
-      </Card>
-      <Fab aria-label="Log brew" onClick={() => setOpen(true)} />
-      <Sheet open={open} onClose={() => setOpen(false)} title="Log brew">
-        <SegmentedControl
-          label="Source"
-          value={where}
-          onChange={setWhere}
-          options={[
-            { value: 'shelf', label: 'Shelf' },
-            { value: 'frozen', label: 'Frozen' },
-          ]}
-        />
-        <Button onClick={() => setOpen(false)}>Save</Button>
-      </Sheet>
+      {error && (
+        <p role="alert" className="banner">
+          {error}
+        </p>
+      )}
+      {!loading && bags.length === 0 && (
+        <p className="empty">No bags yet. Import your inventory from Settings.</p>
+      )}
+      {active.length > 0 && (
+        <Card>
+          <ListGroup aria-label="Active bags">
+            {active.map((b) => (
+              <BagRow key={b.id} bag={b} today={today} />
+            ))}
+          </ListGroup>
+        </Card>
+      )}
+      {finished.length > 0 && (
+        <section className="finished">
+          <button
+            type="button"
+            className="finished__toggle"
+            aria-expanded={showFinished}
+            onClick={() => setShowFinished((v) => !v)}
+          >
+            Finished ({finished.length})
+          </button>
+          {showFinished && (
+            <Card>
+              <ListGroup aria-label="Finished bags">
+                {finished.map((b) => (
+                  <BagRow key={b.id} bag={b} today={today} />
+                ))}
+              </ListGroup>
+            </Card>
+          )}
+        </section>
+      )}
+      <Fab aria-label="Log brew" onClick={() => setLogging(true)} />
+      {logging && (
+        <LogBrewSheet bags={active} onClose={() => setLogging(false)} onAsyncError={setError} />
+      )}
     </>
   );
 }

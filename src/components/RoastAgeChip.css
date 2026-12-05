@@ -1,0 +1,30 @@
+.age-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px;
+  border-radius: var(--r-control);
+  background: var(--surface-3);
+  color: var(--text-1);
+  font-size: var(--fs-footnote);
+  line-height: var(--lh-footnote);
+  white-space: nowrap;
+}
+
+.age-chip__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.age-chip__dot--rest {
+  background: var(--age-rest);
+}
+
+.age-chip__dot--peak {
+  background: var(--age-peak);
+}
+
+.age-chip__dot--past {
+  background: var(--age-past);
+}

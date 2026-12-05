@@ -50,3 +50,29 @@
 .list-row__trailing {
   color: var(--text-2);
 }
+
+.list-row__action {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+.list-row__action:is(a, button) {
+  cursor: pointer;
+}
+
+.list-row__link {
+  flex: none;
+  padding: 8px 4px;
+  color: var(--accent);
+  font-size: var(--fs-footnote);
+  font-weight: 600;
+}

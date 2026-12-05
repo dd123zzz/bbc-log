@@ -1,0 +1,13 @@
+.grams-bar {
+  height: 6px;
+  width: 100%;
+  border-radius: var(--r-control);
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.grams-bar__fill {
+  height: 100%;
+  border-radius: var(--r-control);
+  background: var(--accent);
+}
