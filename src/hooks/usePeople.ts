@@ -12,7 +12,7 @@ export function usePeople() {
   return { settings, loading, error };
 }
 
-export function usePeopleSetup() {
+export function usePeopleSetup(initialize = true) {
   const uid = useUid();
   const repo = useRepo();
   const { settings, loading, error } = usePeople();
@@ -20,7 +20,8 @@ export function usePeopleSetup() {
   const [failure, setFailure] = useState<string | null>(null);
 
   useEffect(() => {
-    if (loading || error || settings.selfId || attempted.current === settings) return;
+    if (!initialize || loading || error || settings.selfId || attempted.current === settings)
+      return;
     attempted.current = settings;
     void Promise.resolve()
       .then(() => {
@@ -30,11 +31,11 @@ export function usePeopleSetup() {
       .catch((cause: unknown) => {
         setFailure(cause instanceof Error ? cause.message : 'Could not set up People');
       });
-  }, [uid, repo, settings, loading, error]);
+  }, [uid, repo, settings, loading, error, initialize]);
 
   return {
     settings,
-    loading: loading || (!settings.selfId && !error && !failure),
+    loading: loading || (initialize && !settings.selfId && !error && !failure),
     error: error?.message ?? failure,
   };
 }

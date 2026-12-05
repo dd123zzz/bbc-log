@@ -1,5 +1,5 @@
 import { GramsBar, ListRow, RoastAgeChip } from '../components/index.ts';
-import { formatGrams, formatPerGram } from '../lib/format/index.ts';
+import { formatCents, formatGrams, formatPerGram } from '../lib/format/index.ts';
 import { costPerGramCents, currentG, frozenG, roastAgeDays } from '../lib/inventory/index.ts';
 import type { Bag, DateKey } from '../types.ts';
 import { bagLabel } from './sheets/helpers.ts';
@@ -17,7 +17,14 @@ export function BagRow({ bag, today }: { bag: Bag; today: DateKey }) {
           <GramsBar value={left} total={bag.grams} label={`${bagLabel(bag)} grams left`} />
           <span className="bag-row__meta">
             <RoastAgeChip days={roastAgeDays(bag, today)} />
-            <span className="bag-row__price tabular">{formatPerGram(costPerGramCents(bag))}</span>
+            <span className="bag-row__price tabular">
+              {bag.orderRef && (
+                <>
+                  <span>{formatCents(bag.costCents)}</span> ·{' '}
+                </>
+              )}
+              <span>{formatPerGram(costPerGramCents(bag))}</span>
+            </span>
             {frozen > 0 && <span className="bag-row__frozen">{formatGrams(frozen)} frozen</span>}
           </span>
         </span>

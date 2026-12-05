@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { Link, useBeforeUnload, useBlocker } from 'react-router-dom';
+import { Link, useBeforeUnload, useBlocker, useNavigate } from 'react-router-dom';
 import { Button, Card, LargeTitle, Sheet } from '../components/index.ts';
 import { useUid } from '../hooks/useBags.ts';
 import { usePeople } from '../hooks/usePeople.ts';
 import { makeUsageCtx } from '../hooks/useUsage.ts';
 import { formatCents } from '../lib/format/index.ts';
-import { planCoffee, planTotals, type PlanCoffee } from '../lib/planner/index.ts';
+import { planCoffee, planToOrder, planTotals, type PlanCoffee } from '../lib/planner/index.ts';
 import { ErrorText, Field } from './sheets/fields.tsx';
 import './orders.css';
 import './order-plan.css';
@@ -109,6 +109,7 @@ function CoffeeResult({ result }: { result: ReturnType<typeof planCoffee> }) {
 
 export default function OrderPlanView() {
   const uid = useUid();
+  const navigate = useNavigate();
   const {
     settings: { selfId, people },
     loading,
@@ -117,17 +118,25 @@ export default function OrderPlanView() {
   const [included, setIncluded] = useState<string[]>([]);
   const [rows, setRows] = useState(() => [newCoffee(makeUsageCtx(uid).newId())]);
   const others = people.filter(({ id }) => id !== selfId);
-  const participants = [
-    selfId,
-    ...others.filter(({ id }) => included.includes(id)).map(({ id }) => id),
-  ];
-  const headcount = participants.length;
+  const selectedPeople = others.filter(({ id }) => included.includes(id)).map(({ id }) => id);
+  const headcount = 1 + selectedPeople.length;
   const calculations = rows.map((row) => calculateCoffee(row, headcount));
   const coffees = calculations.flatMap((row) => (row && 'coffee' in row ? [row.coffee] : []));
   const valid = calculations.every((row) => !row || 'result' in row);
-  const totals = valid ? planTotals({ coffees, people: headcount }) : null;
+  const plan = { coffees, people: headcount };
+  const totals = valid ? planTotals(plan) : null;
+  const canContinue =
+    valid && calculations.some((row) => row && 'result' in row && row.result.bags > 0);
   const dirty = rows.some(hasInput);
-  const blocker = useBlocker(dirty);
+  const blocker = useBlocker(
+    ({ historyAction, nextLocation }) =>
+      dirty &&
+      !(
+        historyAction === 'PUSH' &&
+        nextLocation.pathname === '/orders/new' &&
+        nextLocation.state?.plannedOrder
+      ),
+  );
 
   useBeforeUnload((event) => {
     if (!dirty) return;
@@ -139,6 +148,19 @@ export default function OrderPlanView() {
     setIncluded((current) =>
       checked ? [...current, id] : current.filter((entry) => entry !== id),
     );
+  }
+
+  function continueToOrder() {
+    const { today, newId } = makeUsageCtx(uid);
+    const plannedOrder = planToOrder(plan, {
+      id: newId(),
+      title: `Planned order ${today}`,
+      date: today,
+      ownerUid: uid,
+      participants: [selfId ?? newId(), ...selectedPeople],
+      newItemId: newId,
+    });
+    void navigate('/orders/new', { state: { plannedOrder } });
   }
 
   function changeCoffee(id: string, field: keyof CoffeeFields, value: string) {
@@ -253,6 +275,11 @@ export default function OrderPlanView() {
                 <p className="hint">Check the coffee fields to see totals.</p>
               )}
             </Card>
+            <div className="actions">
+              <Button onClick={continueToOrder} disabled={!canContinue}>
+                Continue to order
+              </Button>
+            </div>
           </>
         )
       )}
