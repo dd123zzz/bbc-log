@@ -121,13 +121,35 @@ export function freeze(ctx: UsageCtx, bag: Bag, input: { portions: Grams[] }): W
   return ops(ctx, bag, monthKeyOf(ctx.today), arrayUnion(entry), fields);
 }
 
-export function deleteEntry(ctx: UsageCtx, bag: Bag, entry: LogEntry, month: MonthKey): WriteOp[] {
+/**
+ * Reverse one log entry. When `currentEntries` (the latest log snapshot) is given, the entry must
+ * still be in it (guards stale double-taps) and a freeze cannot be deleted while any entry
+ * references one of its portions (even a correction that nets the portion back to 0).
+ */
+export function deleteEntry(
+  ctx: UsageCtx,
+  bag: Bag,
+  entry: LogEntry,
+  month: MonthKey,
+  currentEntries?: LogEntry[],
+): WriteOp[] {
+  if (currentEntries !== undefined && !currentEntries.some((e) => e.id === entry.id)) {
+    throw new UsageError('entry already deleted');
+  }
   let fields: Record<string, unknown>;
   if (entry.kind === 'freeze') {
     fields = {};
-    for (const id of entry.portionIds ?? []) {
+    const ids = new Set(entry.portionIds ?? []);
+    if (
+      currentEntries?.some(
+        (e) => e.id !== entry.id && e.portionId !== undefined && ids.has(e.portionId),
+      )
+    ) {
+      throw new UsageError('portion already used');
+    }
+    for (const id of ids) {
       const p = bag.portions[id];
-      if (!p || p.consumedG !== 0) throw new UsageError('portion already used');
+      if (!p || r1(p.consumedG) !== 0) throw new UsageError('portion already used');
       fields[`portions.${id}`] = deleteField();
     }
   } else {

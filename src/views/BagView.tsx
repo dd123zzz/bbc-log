@@ -8,6 +8,7 @@ import {
   ListGroup,
   ListRow,
   RoastAgeChip,
+  Sheet,
 } from '../components/index.ts';
 import { useBags, useLogs } from '../hooks/useBags.ts';
 import { useUsage } from '../hooks/useUsage.ts';
@@ -40,11 +41,13 @@ function describe(e: LogEntry): string {
 export default function BagView() {
   const { id = '' } = useParams();
   const { bags, loading } = useBags();
-  const { months } = useLogs();
+  const { months, loading: logsLoading } = useLogs();
   const { today, apply } = useUsage();
   const bag = bags.find((b) => b.id === id);
   const [sheet, setSheet] = useState<'brew' | 'correct' | 'freeze' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<{ entry: LogEntry; month: string } | null>(null);
+  const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(new Set());
 
   const history = useMemo(() => {
     const out: { entry: LogEntry; month: string }[] = [];
@@ -69,7 +72,21 @@ export default function BagView() {
   const left = currentG(bag);
   const portions = activePortions(bag);
   const remove = (entry: LogEntry, month: string) => {
-    const err = apply((ctx) => deleteEntry(ctx, bag, entry, month), setError);
+    if (pendingIds.has(entry.id)) return;
+    const latest = Object.values(months).flatMap((m) => m.entries ?? []);
+    const setPending = (on: boolean) =>
+      setPendingIds((prev) => {
+        const next = new Set(prev);
+        if (on) next.add(entry.id);
+        else next.delete(entry.id);
+        return next;
+      });
+    const err = apply(
+      (ctx) => deleteEntry(ctx, bag, entry, month, latest),
+      setError,
+      () => setPending(false),
+    );
+    if (!err) setPending(true);
     setError(err);
   };
 
@@ -136,7 +153,9 @@ export default function BagView() {
       )}
 
       <h2 className="section-title">Log</h2>
-      {history.length === 0 ? (
+      {logsLoading ? (
+        <p className="empty">Loading…</p>
+      ) : history.length === 0 ? (
         <p className="empty">No entries yet.</p>
       ) : (
         <Card>
@@ -151,7 +170,8 @@ export default function BagView() {
                     type="button"
                     className="list-row__link list-row__link--danger"
                     aria-label={`Delete entry: ${describe(entry)}`}
-                    onClick={() => remove(entry, month)}
+                    disabled={pendingIds.has(entry.id)}
+                    onClick={() => setConfirm({ entry, month })}
                   >
                     Delete
                   </button>
@@ -160,6 +180,31 @@ export default function BagView() {
             ))}
           </ListGroup>
         </Card>
+      )}
+
+      {confirm && (
+        <Sheet open onClose={() => setConfirm(null)} title="Delete entry">
+          <p>
+            {confirm.entry.kind === 'brew'
+              ? `Delete this brew? This puts ${formatGrams(confirm.entry.grams)} back.`
+              : confirm.entry.kind === 'freeze'
+                ? 'Delete this freeze? The portions go back on the shelf.'
+                : 'Delete this correction?'}
+          </p>
+          <Button
+            className="btn--danger"
+            onClick={() => {
+              const c = confirm;
+              setConfirm(null);
+              remove(c.entry, c.month);
+            }}
+          >
+            Delete
+          </Button>
+          <Button variant="secondary" onClick={() => setConfirm(null)}>
+            Cancel
+          </Button>
+        </Sheet>
       )}
 
       {sheet === 'brew' && (

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Bag, LogEntry } from '../../types.ts';
 import { arrayRemove, arrayUnion, deleteField, increment } from './ops.ts';
 import { correctWeight, deleteEntry, freeze, logBrew, UsageError, type UsageCtx } from './usage.ts';
-import { importBatches } from './importBatches.ts';
+import { importBatches, planImport } from './importBatches.ts';
 
 const mkCtx = (): UsageCtx => {
   let n = 0;
@@ -218,5 +218,66 @@ describe('importBatches', () => {
     expect(out[0][0]).toEqual({ kind: 'set', path: 'users/u/bags/a', data: bags[0] });
     expect(importBatches('u', bags)).toHaveLength(1);
     expect(importBatches('u', [])).toEqual([]);
+  });
+});
+
+describe('delete guards', () => {
+  const at = '2026-12-04T10:00:00.000Z';
+  const fz: LogEntry = {
+    id: 'f',
+    at,
+    bagId: 'b1',
+    kind: 'freeze',
+    grams: 18,
+    portionIds: ['p1'],
+  };
+  it('freeze undo works after float-drifting brews are deleted', () => {
+    let b = bag({
+      grams: 750,
+      portions: { p1: { grams: 18, consumedG: 0, frozenOn: '2026-12-04' } },
+    });
+    const brews: LogEntry[] = [];
+    for (const g of [0.1, 0.2]) {
+      logBrew(mkCtx(), b, { grams: g, portionId: 'p1' });
+      brews.push({ id: `b${g}`, at, bagId: 'b1', kind: 'brew', grams: g, portionId: 'p1' });
+      b = {
+        ...b,
+        portions: { p1: { ...b.portions.p1, consumedG: b.portions.p1.consumedG + g } },
+      };
+    }
+    expect(b.portions.p1.consumedG).not.toBe(0.3); // 0.30000000000000004
+    for (const e of brews) {
+      b = {
+        ...b,
+        portions: { p1: { ...b.portions.p1, consumedG: b.portions.p1.consumedG - e.grams } },
+      };
+    }
+    expect(b.portions.p1.consumedG).not.toBe(0);
+    expect(() => deleteEntry(mkCtx(), b, fz, '2026-12', [fz])).not.toThrow();
+  });
+  it('rejects deleting an entry that is no longer present', () => {
+    const e: LogEntry = { id: 'x', at, bagId: 'b1', kind: 'brew', grams: 5 };
+    expect(() => deleteEntry(mkCtx(), bag({ consumedG: 5 }), e, '2026-12', [])).toThrow(
+      'entry already deleted',
+    );
+    expect(deleteEntry(mkCtx(), bag({ consumedG: 5 }), e, '2026-12', [e])).toHaveLength(2);
+  });
+  it('rejects freeze delete when any entry references its portion', () => {
+    const b = bag({ portions: { p1: { grams: 18, consumedG: 0, frozenOn: '2026-12-04' } } });
+    const c: LogEntry = { id: 'c', at, bagId: 'b1', kind: 'correct', grams: 0, portionId: 'p1' };
+    expect(() => deleteEntry(mkCtx(), b, fz, '2026-12', [fz, c])).toThrow('portion already used');
+  });
+});
+
+describe('planImport', () => {
+  const mk = (id: string) => bag({ id });
+  it('skips existing ids by default and replaces on opt-in', () => {
+    const bags = [mk('1'), mk('2'), mk('3')];
+    const d = planImport(bags, ['2']);
+    expect(d.toWrite.map((b) => b.id)).toEqual(['1', '3']);
+    expect(d.skipped.map((b) => b.id)).toEqual(['2']);
+    const r = planImport(bags, ['2'], { replace: true });
+    expect(r.toWrite).toHaveLength(3);
+    expect(r.skipped).toHaveLength(0);
   });
 });

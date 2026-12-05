@@ -56,6 +56,7 @@ export default function ShelfView() {
           )}
         </section>
       )}
+      <div className="fab-clearance" aria-hidden="true" />
       <Fab aria-label="Log brew" onClick={() => setLogging(true)} />
       {logging && (
         <LogBrewSheet bags={active} onClose={() => setLogging(false)} onAsyncError={setError} />

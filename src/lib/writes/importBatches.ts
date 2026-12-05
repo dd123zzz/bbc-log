@@ -22,3 +22,20 @@ export function importBatches(
   for (let i = 0; i < ops.length; i += max) out.push(ops.slice(i, i + max));
   return out;
 }
+
+/**
+ * Decide which parsed bags to write. By default bags whose id already exists in the app are
+ * skipped (a re-import would erase usage logged in the app); `replace` overwrites them.
+ */
+export function planImport(
+  bags: Bag[],
+  existingIds: Iterable<string>,
+  opts: { replace?: boolean } = {},
+): { toWrite: Bag[]; skipped: Bag[] } {
+  const existing = new Set(existingIds);
+  if (opts.replace === true) return { toWrite: bags, skipped: [] };
+  const toWrite: Bag[] = [];
+  const skipped: Bag[] = [];
+  for (const b of bags) (existing.has(b.id) ? skipped : toWrite).push(b);
+  return { toWrite, skipped };
+}

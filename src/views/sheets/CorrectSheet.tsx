@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Button, Sheet } from '../../components/index.ts';
 import { useUsage } from '../../hooks/useUsage.ts';
 import { correctWeight } from '../../lib/writes/usage.ts';
@@ -19,8 +19,11 @@ export function CorrectSheet({
   const [portionId, setPortionId] = useState('');
   const [measured, setMeasured] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const busy = useRef(false);
 
   const save = () => {
+    if (busy.current) return;
     const err = apply(
       (ctx) =>
         correctWeight(ctx, bag, {
@@ -28,17 +31,38 @@ export function CorrectSheet({
           ...(portionId !== '' ? { portionId } : {}),
         }),
       onAsyncError,
+      () => setPending(false),
     );
     if (err) setError(err);
-    else onClose();
+    else {
+      busy.current = true;
+      setPending(true);
+      onClose();
+    }
   };
 
   return (
     <Sheet open onClose={onClose} title="Correct weight">
-      <SourceSelect bag={bag} value={portionId} onChange={setPortionId} />
-      <GramsInput label="Measured grams" value={measured} onChange={setMeasured} />
+      <SourceSelect
+        bag={bag}
+        value={portionId}
+        onChange={(v) => {
+          setPortionId(v);
+          setError(null);
+        }}
+      />
+      <GramsInput
+        label="Measured grams"
+        value={measured}
+        onChange={(v) => {
+          setMeasured(v);
+          setError(null);
+        }}
+      />
       <ErrorText message={error} />
-      <Button onClick={save}>Save correction</Button>
+      <Button disabled={pending} onClick={save}>
+        Save correction
+      </Button>
     </Sheet>
   );
 }

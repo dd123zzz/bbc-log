@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Button, Sheet } from '../../components/index.ts';
 import { useUsage } from '../../hooks/useUsage.ts';
 import { logBrew } from '../../lib/writes/usage.ts';
 import type { Bag } from '../../types.ts';
 import { ErrorText, Field, GramsInput, SourceSelect } from './fields.tsx';
+import { formatGrams } from '../../lib/format/index.ts';
 import { bagLabel, parseGrams } from './helpers.ts';
 
 export function LogBrewSheet({
@@ -31,20 +32,30 @@ export function LogBrewSheet({
     setPortionId('');
     const b = bags.find((x) => x.id === id);
     setGrams(b?.lastDoseG !== undefined ? String(b.lastDoseG) : '');
+    setError(null);
   };
 
-  const save = () => {
+  const [pending, setPending] = useState(false);
+  const busy = useRef(false);
+
+  const save = (dose?: number) => {
+    if (busy.current) return;
     if (!bag) return setError('Pick a bag');
     const err = apply(
       (ctx) =>
         logBrew(ctx, bag, {
-          grams: parseGrams(grams),
+          grams: dose ?? parseGrams(grams),
           ...(portionId !== '' ? { portionId } : {}),
         }),
       onAsyncError,
+      () => setPending(false),
     );
     if (err) setError(err);
-    else onClose();
+    else {
+      busy.current = true;
+      setPending(true);
+      onClose();
+    }
   };
 
   return (
@@ -69,10 +80,33 @@ export function LogBrewSheet({
               </select>
             )}
           </Field>
-          {bag && <SourceSelect bag={bag} value={portionId} onChange={setPortionId} />}
-          <GramsInput label="Grams" value={grams} onChange={setGrams} />
+          {bag && (
+            <SourceSelect
+              bag={bag}
+              value={portionId}
+              onChange={(v) => {
+                setPortionId(v);
+                setError(null);
+              }}
+            />
+          )}
+          {bag?.lastDoseG !== undefined && (
+            <Button variant="secondary" disabled={pending} onClick={() => save(bag.lastDoseG)}>
+              Repeat {formatGrams(bag.lastDoseG).replace(/\.0 g$/, ' g')}
+            </Button>
+          )}
+          <GramsInput
+            label="Grams"
+            value={grams}
+            onChange={(v) => {
+              setGrams(v);
+              setError(null);
+            }}
+          />
           <ErrorText message={error} />
-          <Button onClick={save}>Save brew</Button>
+          <Button disabled={pending} onClick={() => save()}>
+            Save brew
+          </Button>
         </>
       )}
     </Sheet>

@@ -49,6 +49,7 @@
 
 .list-row__trailing {
   color: var(--text-2);
+  white-space: nowrap;
 }
 
 .list-row__action {

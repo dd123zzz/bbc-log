@@ -149,3 +149,34 @@ textarea.field__input {
   color: var(--text-2);
   font-size: var(--fs-footnote);
 }
+
+.list-row__link--danger {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+.list-row__link--danger:disabled {
+  opacity: 0.5;
+}
+
+.btn--danger {
+  background: var(--negative);
+  color: var(--on-accent);
+}
+
+.fab-clearance {
+  height: 80px;
+}
+
+.check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 44px;
+}
+
+.check input {
+  width: 24px;
+  height: 24px;
+  flex: none;
+}

@@ -107,6 +107,8 @@ describe('Bag detail and Freezer', () => {
 
     const del = await screen.findByRole('button', { name: /Delete entry: Froze 40.0 g/ });
     fireEvent.click(del);
+    expect(screen.getByRole('dialog').textContent).toMatch(/Delete this freeze\?/);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(screen.queryByRole('list', { name: 'Frozen portions' })).toBeNull());
     const b = (await repo.getCollection<Bag>('users/demo/bags')).Alpha;
     expect(Object.keys(b.portions)).toHaveLength(0);
@@ -144,5 +146,62 @@ describe('Import', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Import 2 bags' }));
     expect((await screen.findByRole('status')).textContent).toMatch(/Imported 2 bags/);
     expect(Object.keys(await repo.getCollection('users/demo/bags'))).toHaveLength(2);
+  });
+
+  it('skips bags already in the app and only replaces after confirm', async () => {
+    const repo = await seeded(bag('import-1', { consumedG: 77 }));
+    renderAt(repo, '/import');
+    fireEvent.change(screen.getByLabelText('Pasted data'), { target: { value: csv } });
+    expect(await screen.findByText('1 new, 1 already in the app (skipped)')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Import 1 bags' }));
+    expect((await screen.findByRole('status')).textContent).toMatch(/Imported 1 bags, skipped 1/);
+    const bags = await repo.getCollection<Bag>('users/demo/bags');
+    expect(bags['import-1'].consumedG).toBe(77);
+    expect(Object.keys(bags)).toHaveLength(2);
+
+    fireEvent.change(screen.getByLabelText('Pasted data'), { target: { value: csv } });
+    fireEvent.click(await screen.findByLabelText(/Replace existing bags/));
+    fireEvent.click(screen.getByRole('button', { name: 'Import 2 bags' }));
+    expect((await repo.getCollection<Bag>('users/demo/bags'))['import-1'].consumedG).toBe(77);
+    fireEvent.click(screen.getByRole('button', { name: 'Replace 2 bags' }));
+    await waitFor(async () =>
+      expect((await repo.getCollection<Bag>('users/demo/bags'))['import-1'].consumedG).toBe(20),
+    );
+  });
+});
+
+describe('Brew sheet extras', () => {
+  it('repeat chip logs the last dose immediately and clears errors on edit', async () => {
+    const repo = await seeded(bag('Alpha', { lastDoseG: 15 }));
+    renderAt(repo, '/shelf');
+    await screen.findByText('Datura Alpha');
+    fireEvent.click(screen.getByRole('button', { name: 'Log brew' }));
+    fireEvent.change(screen.getByLabelText('Grams'), { target: { value: '999' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save brew' }));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Grams'), { target: { value: '5' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Repeat 15 g' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(async () =>
+      expect((await repo.getCollection<Bag>('users/demo/bags')).Alpha.consumedG).toBe(15),
+    );
+    const logs = await repo.getCollection<{ entries: unknown[] }>('users/demo/logs');
+    expect(Object.values(logs)[0].entries).toHaveLength(1);
+  });
+
+  it('confirms before deleting a brew and deletes once', async () => {
+    const repo = await seeded(bag('Alpha'));
+    renderAt(repo, '/bag/Alpha');
+    await screen.findByRole('heading', { name: 'Datura Alpha' });
+    fireEvent.click(screen.getByRole('button', { name: 'Log brew' }));
+    fireEvent.change(screen.getByLabelText('Grams'), { target: { value: '18' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save brew' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Delete entry: Brew 18.0 g/ }));
+    expect(screen.getByText('Delete this brew? This puts 18.0 g back.')).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
+    await waitFor(async () =>
+      expect((await repo.getCollection<Bag>('users/demo/bags')).Alpha.consumedG).toBe(0),
+    );
   });
 });
