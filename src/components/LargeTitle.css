@@ -1,0 +1,38 @@
+.large-title__bar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  height: calc(44px + env(safe-area-inset-top));
+  margin: 0 -16px calc(-44px - env(safe-area-inset-top));
+  padding-top: env(safe-area-inset-top);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+  border-bottom: 1px solid var(--hairline);
+  visibility: hidden;
+}
+
+.large-title__bar[data-visible='true'] {
+  visibility: visible;
+}
+
+.large-title__compact {
+  font-size: 17px;
+  line-height: 22px;
+  font-weight: 600;
+}
+
+.large-title__row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  padding: calc(24px + env(safe-area-inset-top)) 0 12px;
+}
+
+.large-title__h1 {
+  font-size: var(--fs-large-title);
+  line-height: var(--lh-large-title);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}

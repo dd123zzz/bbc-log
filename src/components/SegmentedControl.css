@@ -1,0 +1,35 @@
+.segmented {
+  position: relative;
+  display: flex;
+  padding: 2px;
+  background: var(--surface-3);
+  border-radius: var(--r-control);
+}
+
+.segmented__thumb {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  background: var(--surface-1);
+  border-radius: var(--r-control);
+  box-shadow: var(--elev-1);
+  transition: transform var(--motion);
+}
+
+.segmented__option {
+  position: relative;
+  flex: 1;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  border-radius: var(--r-control);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.segmented__option[aria-checked='true'] {
+  color: var(--text-1);
+}

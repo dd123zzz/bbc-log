@@ -1,29 +1,18 @@
-import { HashRouter, Navigate, NavLink, Outlet, Route, Routes } from 'react-router-dom';
+import { HashRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
+import { TabBar } from './components/index.ts';
 import ShelfView from './views/ShelfView.tsx';
 import FreezerView from './views/FreezerView.tsx';
 import OrdersView from './views/OrdersView.tsx';
 import StatsView from './views/StatsView.tsx';
 import SettingsView from './views/SettingsView.tsx';
 
-const TABS = [
-  { to: '/shelf', label: 'Shelf' },
-  { to: '/freezer', label: 'Freezer' },
-  { to: '/orders', label: 'Orders' },
-  { to: '/stats', label: 'Stats' },
-  { to: '/settings', label: 'Settings' },
-];
-
 export function AppLayout() {
   return (
     <>
-      <Outlet />
-      <nav aria-label="Main">
-        {TABS.map((t) => (
-          <NavLink key={t.to} to={t.to}>
-            {t.label}
-          </NavLink>
-        ))}
-      </nav>
+      <main className="page">
+        <Outlet />
+      </main>
+      <TabBar />
     </>
   );
 }

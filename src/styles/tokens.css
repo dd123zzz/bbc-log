@@ -1,0 +1,101 @@
+/* Solid Glass tokens. See docs/DESIGN.md. Light is the default. */
+:root {
+  color-scheme: light;
+  --bg: #f3f0eb;
+  --surface-1: #ffffff;
+  --surface-2: #faf8f5;
+  --surface-3: #ece7e0;
+  --text-1: #1c1a18;
+  --text-2: #6e6862;
+  --hairline: #e2dcd4;
+  --highlight: rgba(255, 255, 255, 0.9);
+  --accent: #8a5a36;
+  --on-accent: #ffffff;
+  --frozen: #3d8fd1;
+  --positive: #2f8f5b;
+  --negative: #c2453d;
+
+  --elev-1: 0 1px 2px rgba(0, 0, 0, 0.06), 0 2px 8px rgba(0, 0, 0, 0.05);
+  --elev-2: 0 2px 6px rgba(0, 0, 0, 0.08), 0 10px 30px rgba(0, 0, 0, 0.12);
+
+  --r-card: 22px;
+  --r-sheet: 28px;
+  --r-control: 999px;
+  --r-input: 14px;
+
+  --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
+  --fs-large-title: 34px;
+  --lh-large-title: 41px;
+  --fs-title: 22px;
+  --lh-title: 28px;
+  --fs-body: 17px;
+  --lh-body: 22px;
+  --fs-footnote: 13px;
+  --lh-footnote: 18px;
+
+  --tabbar-h: 64px;
+  --tabbar-inset: 12px;
+  --motion: 200ms ease-out;
+}
+
+/* Dark: system preference unless the user forced light. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --bg: #121110;
+    --surface-1: #1e1c1a;
+    --surface-2: #282522;
+    --surface-3: #34302c;
+    --text-1: #f4f1ec;
+    --text-2: #a39c94;
+    --hairline: #3a3632;
+    --highlight: rgba(255, 255, 255, 0.08);
+    --accent: #d29b6c;
+    --on-accent: #1c1a18;
+    --frozen: #7bb8ea;
+    --positive: #5cc48a;
+    --negative: #f07a70;
+    --elev-1: 0 1px 2px rgba(0, 0, 0, 0.12), 0 2px 8px rgba(0, 0, 0, 0.1);
+    --elev-2: 0 2px 6px rgba(0, 0, 0, 0.16), 0 10px 30px rgba(0, 0, 0, 0.24);
+  }
+}
+
+/* Dark: forced. */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #121110;
+  --surface-1: #1e1c1a;
+  --surface-2: #282522;
+  --surface-3: #34302c;
+  --text-1: #f4f1ec;
+  --text-2: #a39c94;
+  --hairline: #3a3632;
+  --highlight: rgba(255, 255, 255, 0.08);
+  --accent: #d29b6c;
+  --on-accent: #1c1a18;
+  --frozen: #7bb8ea;
+  --positive: #5cc48a;
+  --negative: #f07a70;
+  --elev-1: 0 1px 2px rgba(0, 0, 0, 0.12), 0 2px 8px rgba(0, 0, 0, 0.1);
+  --elev-2: 0 2px 6px rgba(0, 0, 0, 0.16), 0 10px 30px rgba(0, 0, 0, 0.24);
+}
+
+/* Light: forced (restates the defaults so it wins over the media query). */
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f3f0eb;
+  --surface-1: #ffffff;
+  --surface-2: #faf8f5;
+  --surface-3: #ece7e0;
+  --text-1: #1c1a18;
+  --text-2: #6e6862;
+  --hairline: #e2dcd4;
+  --highlight: rgba(255, 255, 255, 0.9);
+  --accent: #8a5a36;
+  --on-accent: #ffffff;
+  --frozen: #3d8fd1;
+  --positive: #2f8f5b;
+  --negative: #c2453d;
+  --elev-1: 0 1px 2px rgba(0, 0, 0, 0.06), 0 2px 8px rgba(0, 0, 0, 0.05);
+  --elev-2: 0 2px 6px rgba(0, 0, 0, 0.08), 0 10px 30px rgba(0, 0, 0, 0.12);
+}
