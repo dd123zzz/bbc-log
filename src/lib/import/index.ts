@@ -1,4 +1,4 @@
-import type { Bag, DateKey, MonthKey } from '../../types.ts';
+import type { Bag, DateKey, ImportWarning, MonthKey } from '../../types.ts';
 import { daysBetween } from '../dates/index.ts';
 import { parseCsv } from './csv.ts';
 
@@ -6,21 +6,38 @@ export { parseCsv } from './csv.ts';
 
 export interface SheetRow {
   seq: number;
-  current: number;
+  /** The sheet's own current cell; null when blank. */
+  current: number | null;
   perGram: string;
   daysOfRoast: number | null;
 }
 
 export interface ImportOptions {
   asOf: DateKey;
+  /** Used only for the days-of-roast cross-check; auto-detected above the header if omitted. */
+  sheetDate?: DateKey;
   idFor?: (seq: number) => string;
 }
 
 export interface ImportResult {
   bags: Bag[];
-  warnings: string[];
+  warnings: ImportWarning[];
   sheet: SheetRow[];
+  sheetDate: DateKey | null;
 }
+
+const REQUIRED = [
+  'id',
+  'roaster',
+  'description',
+  'distributor',
+  'roast',
+  'amount',
+  'consumed',
+  'current',
+  'cost',
+  'pur. month',
+];
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
@@ -32,6 +49,13 @@ function monthNumber(text: string): number | null {
 }
 
 const pad = (n: number): string => String(n).padStart(2, '0');
+const dateKey = (y: number, m: number, d: number): string =>
+  `${String(y).padStart(4, '0')}-${pad(m)}-${pad(d)}`;
+
+function validDate(y: number, m: number, d: number): boolean {
+  if (m < 1 || m > 12 || d < 1) return false;
+  return d <= new Date(Date.UTC(y, m, 0)).getUTCDate();
+}
 
 function parseNum(s: string): number | null {
   const t = s.trim().replace(/[$,]/g, '');
@@ -40,102 +64,224 @@ function parseNum(s: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+type RoastSpec = { y: number | null; m: number; d: number };
+
+function parseRoast(cell: string): RoastSpec | null {
+  let m = /^(\d{1,2})\/(\d{1,2})$/.exec(cell);
+  if (m) return { y: null, m: Number(m[1]), d: Number(m[2]) };
+  m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(cell);
+  if (m) return { y: Number(m[3]), m: Number(m[1]), d: Number(m[2]) };
+  m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(cell);
+  if (m) return { y: Number(m[1]), m: Number(m[2]), d: Number(m[3]) };
+  return null;
+}
+
+interface Parsed {
+  seq: number;
+  roaster: string;
+  name: string;
+  distributor: string;
+  roast: string;
+  amount: number;
+  consumed: number;
+  current: number | null;
+  costCents: number;
+  month: number;
+  note: string;
+  perGram: string;
+  daysNum: number | null;
+}
+
 export function importInventoryCsv(text: string, opts: ImportOptions): ImportResult {
   const rows = parseCsv(text);
   const bags: Bag[] = [];
-  const warnings: string[] = [];
+  const warnings: ImportWarning[] = [];
   const sheet: SheetRow[] = [];
+  const warn = (seq: number | null, field: string, message: string): void => {
+    warnings.push({ seq, field, message });
+  };
+  const empty = (sd: DateKey | null): ImportResult => ({
+    bags: [],
+    warnings,
+    sheet: [],
+    sheetDate: sd,
+  });
+
   const headerIdx = rows.findIndex((r) => (r[0] ?? '').trim().toLowerCase() === 'id');
   if (headerIdx < 0) {
-    warnings.push('Header row (first cell "id") not found');
-    return { bags, warnings, sheet };
+    warn(null, 'header', 'Header row (first cell "id") not found');
+    return empty(null);
   }
+
+  let sheetDate: DateKey | null = opts.sheetDate ?? null;
+  if (sheetDate === null) {
+    outer: for (const r of rows.slice(0, headerIdx)) {
+      for (const cell of r) {
+        const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(cell.trim());
+        if (m && validDate(Number(m[3]), Number(m[1]), Number(m[2]))) {
+          sheetDate = dateKey(Number(m[3]), Number(m[1]), Number(m[2]));
+          break outer;
+        }
+      }
+    }
+  }
+
   const col: Record<string, number> = {};
   rows[headerIdx].forEach((h, i) => {
     const k = h.trim().toLowerCase();
     if (!(k in col)) col[k] = i;
   });
+  const missing = REQUIRED.filter((h) => !(h in col));
+  if (missing.length > 0) {
+    warn(null, 'header', `Missing required columns: ${missing.join(', ')}`);
+    return empty(sheetDate);
+  }
   const get = (r: string[], name: string): string => {
     const i = col[name];
     return i === undefined ? '' : (r[i] ?? '').trim();
   };
-  const asOfYear = Number(opts.asOf.slice(0, 4));
-  const asOfMonth = Number(opts.asOf.slice(5, 7));
 
+  const parsed: Parsed[] = [];
+  const seen = new Set<number>();
   for (const r of rows.slice(headerIdx + 1)) {
     const idCell = get(r, 'id');
     if (idCell === '') continue;
     const seq = Number(idCell);
     if (!Number.isInteger(seq)) {
-      warnings.push(`Row with id "${idCell}": invalid id, skipped`);
+      warn(null, 'id', `Invalid id "${idCell}"; row skipped`);
       continue;
     }
-    const amount = parseNum(get(r, 'amount'));
+    if (seen.has(seq)) {
+      warn(seq, 'id', `Duplicate id "${idCell}"; later row skipped`);
+      continue;
+    }
+    const amountCell = get(r, 'amount');
     const consumedCell = get(r, 'consumed');
+    const costCell = get(r, 'cost');
+    const monthCell = get(r, 'pur. month');
+    const amount = parseNum(amountCell);
     const consumed = consumedCell === '' ? 0 : parseNum(consumedCell);
-    const current = parseNum(get(r, 'current'));
-    const costNum = parseNum(get(r, 'cost'));
-    const purMonth = monthNumber(get(r, 'pur. month'));
-    if (amount === null || consumed === null || costNum === null || purMonth === null) {
-      warnings.push(`Row ${seq}: unparseable amount, consumed, cost, or purchase month; skipped`);
+    const cost = parseNum(costCell);
+    const month = monthNumber(monthCell);
+    const bad: [string, string][] = [];
+    if (amount === null) bad.push(['amount', amountCell]);
+    if (consumed === null) bad.push(['consumed', consumedCell]);
+    if (cost === null) bad.push(['cost', costCell]);
+    if (month === null) bad.push(['pur. month', monthCell]);
+    if (bad.length > 0) {
+      for (const [f, v] of bad) warn(seq, f, `Unparseable ${f} "${v}"; row skipped`);
       continue;
     }
-    const purYear = purMonth <= asOfMonth ? asOfYear : asOfYear - 1;
-    const purchased: MonthKey = `${purYear}-${pad(purMonth)}`;
+    seen.add(seq);
+    const currentCell = get(r, 'current');
+    const current = currentCell === '' ? null : parseNum(currentCell);
+    if (currentCell !== '' && current === null)
+      warn(seq, 'current', `Unparseable current "${currentCell}"`);
+    const daysCell = get(r, 'days of roast');
+    parsed.push({
+      seq,
+      roaster: get(r, 'roaster'),
+      name: get(r, 'description'),
+      distributor: get(r, 'distributor'),
+      roast: get(r, 'roast'),
+      amount: amount as number,
+      consumed: consumed as number,
+      current,
+      costCents: Math.round((cost as number) * 100),
+      month: month as number,
+      note: get(r, 'comment'),
+      perGram: get(r, '$/g'),
+      daysNum: /^-?\d+(\.\d+)?$/.test(daysCell) ? Number(daysCell) : null,
+    });
+  }
+
+  // Purchase-year walk: rows are chronological by seq; walk backward from the last row.
+  const asOfYear = Number(opts.asOf.slice(0, 4));
+  const asOfMonth = Number(opts.asOf.slice(5, 7));
+  const bySeq = [...parsed].sort((a, b) => a.seq - b.seq);
+  const years = new Map<number, number>();
+  for (let i = bySeq.length - 1; i >= 0; i--) {
+    const row = bySeq[i];
+    if (i === bySeq.length - 1) {
+      years.set(row.seq, row.month <= asOfMonth ? asOfYear : asOfYear - 1);
+    } else {
+      const next = bySeq[i + 1];
+      const ny = years.get(next.seq) as number;
+      years.set(row.seq, row.month > next.month ? ny - 1 : ny);
+    }
+  }
+
+  for (const p of parsed) {
+    const purYear = years.get(p.seq) as number;
+    const purchased: MonthKey = `${purYear}-${pad(p.month)}`;
 
     let roastDate: DateKey | null = null;
-    const roastCell = get(r, 'roast');
-    if (roastCell !== '') {
-      const m = /^(\d{1,2})\/(\d{1,2})$/.exec(roastCell);
-      const rm = m ? Number(m[1]) : 0;
-      const rd = m ? Number(m[2]) : 0;
-      if (!m || rm < 1 || rm > 12 || rd < 1 || rd > 31) {
-        warnings.push(`Row ${seq}: unparseable roast date "${roastCell}"; skipped`);
-        continue;
+    if (p.roast !== '') {
+      const spec = parseRoast(p.roast);
+      if (
+        !spec ||
+        !validDate(spec.y ?? 2000, spec.m, spec.d) ||
+        (spec.y !== null && !validDate(spec.y, spec.m, spec.d))
+      ) {
+        warn(p.seq, 'roast', `Invalid roast date "${p.roast}"; imported with no roast date`);
+      } else if (spec.y !== null) {
+        roastDate = dateKey(spec.y, spec.m, spec.d);
+      } else {
+        const target = dateKey(purYear, p.month, 15);
+        let best: { key: string; dist: number } | null = null;
+        for (const y of [purYear - 1, purYear, purYear + 1]) {
+          if (!validDate(y, spec.m, spec.d)) continue;
+          const key = dateKey(y, spec.m, spec.d);
+          if (key > opts.asOf) continue;
+          const dist = Math.abs(daysBetween(target, key));
+          if (best === null || dist < best.dist) best = { key, dist };
+        }
+        if (best) roastDate = best.key;
+        else
+          warn(
+            p.seq,
+            'roast',
+            `Roast date "${p.roast}" has no valid year on or before ${opts.asOf}; imported with no roast date`,
+          );
       }
-      const ry = rm <= purMonth ? purYear : purYear - 1;
-      roastDate = `${ry}-${pad(rm)}-${pad(rd)}`;
     }
 
-    const roundedCurrent = Math.round((amount - consumed) * 10) / 10;
-    if (current !== null && Math.round(current * 10) / 10 !== roundedCurrent) {
-      warnings.push(
-        `Row ${seq}: amount - consumed (${roundedCurrent}) differs from sheet current (${current})`,
+    const roundedCurrent = Math.round((p.amount - p.consumed) * 10) / 10;
+    if (p.current !== null && Math.round(p.current * 10) / 10 !== roundedCurrent) {
+      warn(
+        p.seq,
+        'current',
+        `amount - consumed (${roundedCurrent}) differs from sheet current "${p.current}"`,
       );
     }
 
-    const daysCell = get(r, 'days of roast');
-    const daysNum = /^-?\d+(\.\d+)?$/.test(daysCell) ? Number(daysCell) : null;
-    if (daysNum !== null && roastDate !== null) {
-      const mine = daysBetween(roastDate, opts.asOf);
-      if (mine !== daysNum) {
-        warnings.push(
-          `Row ${seq}: sheet days of roast (${daysNum}) differs from computed (${mine})`,
+    if (sheetDate !== null && p.daysNum !== null && roastDate !== null) {
+      const mine = daysBetween(roastDate, sheetDate);
+      if (mine !== p.daysNum) {
+        warn(
+          p.seq,
+          'days of roast',
+          `sheet days of roast "${p.daysNum}" differs from computed ${mine}`,
         );
       }
     }
 
     bags.push({
-      id: opts.idFor?.(seq) ?? `import-${seq}`,
-      seq,
-      roaster: get(r, 'roaster'),
-      name: get(r, 'description'),
-      distributor: get(r, 'distributor'),
+      id: opts.idFor?.(p.seq) ?? `import-${p.seq}`,
+      seq: p.seq,
+      roaster: p.roaster,
+      name: p.name,
+      distributor: p.distributor,
       roastDate,
       purchased,
-      grams: amount,
-      costCents: Math.round(costNum * 100),
-      consumedG: consumed,
+      grams: p.amount,
+      costCents: p.costCents,
+      consumedG: p.consumed,
       portions: {},
-      note: get(r, 'comment'),
+      note: p.note,
       archived: false,
     });
-    sheet.push({
-      seq,
-      current: current ?? roundedCurrent,
-      perGram: get(r, '$/g'),
-      daysOfRoast: daysNum,
-    });
+    sheet.push({ seq: p.seq, current: p.current, perGram: p.perGram, daysOfRoast: p.daysNum });
   }
-  return { bags, warnings, sheet };
+  return { bags, warnings, sheet, sheetDate };
 }

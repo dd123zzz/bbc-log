@@ -3,6 +3,10 @@ import { daysBetween } from '../dates/index.ts';
 
 const r1 = (x: number): number => Math.round(x * 10) / 10;
 
+export function clamp0(n: number): number {
+  return n > 0 ? n : 0;
+}
+
 export function frozenG(bag: Bag): number {
   let sum = 0;
   for (const p of Object.values(bag.portions)) sum += p.grams - p.consumedG;
@@ -24,7 +28,7 @@ export function costPerGramCents(bag: Bag): number {
 }
 
 export function roastAgeDays(bag: Bag, today: DateKey): number | null {
-  if (bag.roastDate === null || currentG(bag) <= 0) return null;
+  if (bag.roastDate === null || shelfG(bag) <= 0) return null;
   return daysBetween(bag.roastDate, today);
 }
 

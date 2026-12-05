@@ -4,6 +4,7 @@ export function parseCsv(text: string): string[][] {
   let field = '';
   let inQuotes = false;
   let touched = false;
+  let fieldStarted = false;
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
     if (inQuotes) {
@@ -13,12 +14,14 @@ export function parseCsv(text: string): string[][] {
           i++;
         } else inQuotes = false;
       } else field += ch;
-    } else if (ch === '"') {
+    } else if (ch === '"' && field === '' && !fieldStarted) {
       inQuotes = true;
+      fieldStarted = true;
       touched = true;
     } else if (ch === ',') {
       row.push(field);
       field = '';
+      fieldStarted = false;
       touched = true;
     } else if (ch === '\n' || ch === '\r') {
       if (ch === '\r' && text[i + 1] === '\n') i++;
@@ -26,9 +29,11 @@ export function parseCsv(text: string): string[][] {
       rows.push(row);
       row = [];
       field = '';
+      fieldStarted = false;
       touched = false;
     } else {
       field += ch;
+      fieldStarted = true;
       touched = true;
     }
   }

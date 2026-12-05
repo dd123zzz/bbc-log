@@ -45,6 +45,17 @@ describe('stats', () => {
     const arch = bag('a', '2026-12', 1, { archived: true });
     expect(stockOnHand([b, arch])).toEqual({ shelfG: 50, frozenG: 20, totalG: 70 });
   });
+  it('stockOnHand clamps negative shelf/frozen per bag', () => {
+    const over = bag('a', '2026-12', 1, { consumedG: 130 });
+    const ok = bag('a', '2026-12', 1, { consumedG: 20 });
+    expect(stockOnHand([over, ok])).toEqual({ shelfG: 80, frozenG: 0, totalG: 80 });
+  });
+  it('archived bags count in spend; $0 month counts as purchase month', () => {
+    const a = bag('a', '2026-10', 1000, { archived: true });
+    const z = bag('a', '2026-11', 0);
+    expect(totalSpendCents([a, z])).toBe(1000);
+    expect(avgPerPurchaseMonthCents([a, z])).toBe(500);
+  });
   it('totals and by month', () => {
     expect(totalSpendCents(bags)).toBe(5100);
     expect(spendByMonth(bags)).toEqual({ '2026-12': 1500, '2026-10': 3000, '2026-07': 600 });

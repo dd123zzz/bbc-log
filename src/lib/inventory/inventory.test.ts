@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Bag } from '../../types.ts';
 import {
+  clamp0,
   costPerGramCents,
   currentG,
   frozenG,
@@ -47,6 +48,19 @@ describe('inventory', () => {
     expect(roastAgeDays(bag(), '2026-11-11')).toBe(10);
     expect(roastAgeDays(bag({ roastDate: null }), '2026-11-11')).toBeNull();
     expect(roastAgeDays(bag({ consumedG: 100 }), '2026-11-11')).toBeNull();
+  });
+  it('roast age is null when shelf is empty even with frozen portions', () => {
+    const b = bag({
+      consumedG: 0,
+      portions: { a: { grams: 100, consumedG: 0, frozenOn: '2026-11-05' } },
+    });
+    expect(shelfG(b)).toBe(0);
+    expect(currentG(b)).toBe(100);
+    expect(roastAgeDays(b, '2026-11-11')).toBeNull();
+  });
+  it('clamp0', () => {
+    expect(clamp0(-3)).toBe(0);
+    expect(clamp0(2.5)).toBe(2.5);
   });
   it('portion age stops at frozenOn', () => {
     const p = { grams: 10, consumedG: 0, frozenOn: '2026-11-05' };

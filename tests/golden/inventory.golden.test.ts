@@ -23,14 +23,20 @@ const AS_OF = '2026-12-04';
 const r1 = (x: number): number => Math.round(x * 10) / 10;
 
 describe.skipIf(!exists)('inventory golden (private fixture)', () => {
-  const { bags, warnings, sheet } = importInventoryCsv(exists ? readFileSync(path, 'utf8') : '', {
-    asOf: AS_OF,
-  });
+  const { bags, warnings, sheet, sheetDate } = importInventoryCsv(
+    exists ? readFileSync(path, 'utf8') : '',
+    {
+      asOf: AS_OF,
+    },
+  );
   const bySeq = new Map(bags.map((b) => [b.seq, b]));
 
   it('imports 46 bags with no warnings', () => {
     expect(bags).toHaveLength(46);
     expect(warnings).toEqual([]);
+  });
+  it('auto-detects the sheet date', () => {
+    expect(sheetDate).toBe('2026-12-04');
   });
   it('totals', () => {
     expect(r1(bags.reduce((a, b) => a + b.grams, 0))).toBe(5072.1);
@@ -60,7 +66,8 @@ describe.skipIf(!exists)('inventory golden (private fixture)', () => {
     expect(sheet).toHaveLength(46);
     for (const row of sheet) {
       const b = bySeq.get(row.seq)!;
-      expect(currentG(b), `current #${row.seq}`).toBe(r1(row.current));
+      expect(row.current, `sheet current #${row.seq}`).not.toBeNull();
+      expect(currentG(b), `current #${row.seq}`).toBe(r1(row.current as number));
       expect(formatPerGram(costPerGramCents(b)), `$/g #${row.seq}`).toBe(`${row.perGram}/g`);
       expect(roastAgeDays(b, AS_OF), `days #${row.seq}`).toBe(row.daysOfRoast);
     }

@@ -1,6 +1,6 @@
 export function formatCents(c: number): string {
-  const neg = c < 0;
   const abs = Math.abs(Math.round(c));
+  const neg = c < 0 && abs !== 0;
   const dollars = Math.floor(abs / 100)
     .toString()
     .replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -13,5 +13,5 @@ export function formatGrams(g: number): string {
 }
 
 export function formatPerGram(cents: number): string {
-  return `$${(cents / 100).toFixed(3)}/g`;
+  return `$${(Math.round(cents * 10) / 1000).toFixed(3)}/g`;
 }

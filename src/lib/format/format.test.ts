@@ -7,6 +7,8 @@ describe('format', () => {
     expect(formatCents(0)).toBe('$0.00');
     expect(formatCents(5)).toBe('$0.05');
     expect(formatCents(-500)).toBe('-$5.00');
+    expect(formatCents(-0)).toBe('$0.00');
+    expect(formatCents(-0.4)).toBe('$0.00');
     expect(formatCents(100000000)).toBe('$1,000,000.00');
   });
   it('formatGrams', () => {
@@ -16,5 +18,7 @@ describe('format', () => {
   it('formatPerGram', () => {
     expect(formatPerGram(8.7)).toBe('$0.087/g');
     expect(formatPerGram(54)).toBe('$0.540/g');
+    expect(formatPerGram(8.75)).toBe('$0.088/g');
+    expect(formatPerGram(0.35)).toBe('$0.004/g');
   });
 });

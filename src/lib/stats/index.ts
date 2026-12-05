@@ -1,6 +1,6 @@
 import type { Bag, Cents, DateKey, MonthKey } from '../../types.ts';
 import { addMonths, monthKeyOf } from '../dates/index.ts';
-import { frozenG, shelfG } from '../inventory/index.ts';
+import { clamp0, frozenG, shelfG } from '../inventory/index.ts';
 
 const r1 = (x: number): number => Math.round(x * 10) / 10;
 
@@ -8,33 +8,38 @@ export function canonicalName(s: string): string {
   return s.trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
+/** Archived bags are excluded from stock. Each bag's shelf/frozen is clamped at 0. */
 export function stockOnHand(bags: Bag[]): { shelfG: number; frozenG: number; totalG: number } {
   let s = 0;
   let f = 0;
   for (const b of bags) {
     if (b.archived) continue;
-    s += shelfG(b);
-    f += frozenG(b);
+    s += clamp0(shelfG(b));
+    f += clamp0(frozenG(b));
   }
   return { shelfG: r1(s), frozenG: r1(f), totalG: r1(s + f) };
 }
 
+/** Includes archived bags. */
 export function totalSpendCents(bags: Bag[]): Cents {
   return bags.reduce((a, b) => a + b.costCents, 0);
 }
 
+/** Includes archived bags. */
 export function spendByMonth(bags: Bag[]): Record<MonthKey, Cents> {
   const out: Record<MonthKey, Cents> = {};
   for (const b of bags) out[b.purchased] = (out[b.purchased] ?? 0) + b.costCents;
   return out;
 }
 
+/** A month counts as a purchase month even if its bags cost $0. Includes archived bags. */
 export function avgPerPurchaseMonthCents(bags: Bag[]): Cents {
   const by = spendByMonth(bags);
   const n = Object.keys(by).length;
   return n === 0 ? 0 : Math.round(totalSpendCents(bags) / n);
 }
 
+/** Includes archived bags; months without purchases count as $0. */
 export function rollingAverageCents(bags: Bag[], today: DateKey, months: number): Cents {
   if (months <= 0) return 0;
   const end = monthKeyOf(today);

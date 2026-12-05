@@ -16,20 +16,34 @@ describe('parseCsv', () => {
   });
 });
 
+describe('parseCsv mid-field quotes', () => {
+  it('treats mid-field quotes as literal', () => {
+    expect(parseCsv('a,12oz "Holiday" blend,c\n')).toEqual([['a', '12oz "Holiday" blend', 'c']]);
+  });
+  it('unbalanced 5" bag does not swallow later rows', () => {
+    expect(parseCsv('1,5" bag,x\n2,y,z\n')).toEqual([
+      ['1', '5" bag', 'x'],
+      ['2', 'y', 'z'],
+    ]);
+  });
+});
+
 const HEADER =
   'id,roaster,description,distributor,roast,amount,consumed,current,cost,pur. month,comment,$/g,days of roast';
 const csv = (...lines: string[]): string =>
   ['junk,,,,', ',,,,,,,3.0,$1.00', HEADER, ...lines].join('\n') + '\n';
+const csvDated = (...lines: string[]): string =>
+  ['junk,,,,', ',,,,,,,3.0,$1.00,,,,12/4/2026', HEADER, ...lines].join('\n') + '\n';
 const opts = { asOf: '2026-12-04' };
 
 describe('importInventoryCsv', () => {
   it('detects header below junk and maps fields', () => {
     const r = importInventoryCsv(
-      csv('1,Sey,"eth, x",direct,11/20,100,40,60,"$12.50",nov,"a, b",$0.125,14'),
+      csvDated('1,Sey,"eth, x",direct,11/20,100,40,60,"$12.50",nov,"a, b",$0.125,14'),
       opts,
     );
     expect(r.warnings).toEqual([]);
-    expect(r.bags).toHaveLength(1);
+    expect(r.sheetDate).toBe('2026-12-04');
     expect(r.bags[0]).toMatchObject({
       id: 'import-1',
       seq: 1,
@@ -47,43 +61,88 @@ describe('importInventoryCsv', () => {
     });
     expect(r.sheet).toEqual([{ seq: 1, current: 60, perGram: '$0.125', daysOfRoast: 14 }]);
   });
-  it('infers years incl. Dec->Jan rollover', () => {
+  it('walks purchase years backward by seq (Dec->Jan rollover)', () => {
     const r = importInventoryCsv(
       csv(
-        '1,a,b,c,12/28,10,0,10,$5,dec,,$0.5,N/A',
-        '2,a,b,c,1/2,10,0,10,$5,Jan,,$0.5,N/A',
-        '3,a,b,c,12/30,10,0,10,$5,january,,$0.5,N/A',
-        '4,a,b,c,,10,0,10,$0,sept,,$0.0,N/A',
+        '1,a,b,c,11/20,10,0,10,$5,nov,,$0.5,N/A',
+        '2,a,b,c,12/28,10,0,10,$5,dec,,$0.5,N/A',
+        '3,a,b,c,1/2,10,0,10,$5,Jan,,$0.5,N/A',
+        '4,a,b,c,,10,0,10,$0,jan,,$0.0,N/A',
       ),
       { asOf: '2027-01-10' },
     );
-    expect(r.bags[0].purchased).toBe('2026-12');
-    expect(r.bags[0].roastDate).toBe('2026-12-28');
-    expect(r.bags[1].purchased).toBe('2027-01');
-    expect(r.bags[1].roastDate).toBe('2027-01-02');
-    expect(r.bags[2].roastDate).toBe('2026-12-30');
-    expect(r.bags[3].purchased).toBe('2026-09');
+    expect(r.bags.map((b) => b.purchased)).toEqual(['2026-11', '2026-12', '2027-01', '2027-01']);
+    expect(r.bags[1].roastDate).toBe('2026-12-28');
+    expect(r.bags[2].roastDate).toBe('2027-01-02');
     expect(r.bags[3].roastDate).toBeNull();
     expect(r.bags[3].costCents).toBe(0);
-    expect(r.sheet[0].daysOfRoast).toBeNull();
   });
-  it('purchase month after asOf month goes to the prior year', () => {
-    const r = importInventoryCsv(csv('1,a,b,c,12/28,10,0,10,$5,dec,,$0.5,N/A'), {
-      asOf: '2026-03-01',
-    });
-    expect(r.bags[0].purchased).toBe('2025-12');
-    expect(r.bags[0].roastDate).toBe('2025-12-28');
+  it('last row after asOf month goes to the prior year; earlier months stay in that year', () => {
+    const r = importInventoryCsv(
+      csv('1,a,b,c,,10,0,10,$5,mar,,x,N/A', '2,a,b,c,,10,0,10,$5,dec,,x,N/A'),
+      { asOf: '2026-03-01' },
+    );
+    expect(r.bags.map((b) => b.purchased)).toEqual(['2025-03', '2025-12']);
   });
-  it('warns on mismatches and custom idFor', () => {
-    const r = importInventoryCsv(csv('7,a,b,c,11/20,100,40,50,$5,nov,,$0.05,99'), {
+  it('roast year is nearest the 15th of the purchase month, not after asOf', () => {
+    const r = importInventoryCsv(
+      csv(
+        '1,a,b,c,12/2,10,0,10,$5,nov,,x,N/A',
+        '2,a,b,c,12/28,10,0,10,$5,dec,,x,N/A',
+        '3,a,b,c,12/28,10,0,10,$5,jan,,x,N/A',
+      ),
+      { asOf: '2027-01-10' },
+    );
+    expect(r.bags[0].roastDate).toBe('2026-12-02');
+    expect(r.bags[1].roastDate).toBe('2026-12-28');
+    expect(r.bags[2].roastDate).toBe('2026-12-28');
+  });
+  it('roast date formats and validation', () => {
+    const r = importInventoryCsv(
+      csv(
+        '1,a,b,c,11/20/2026,10,0,10,$5,nov,,x,N/A',
+        '2,a,b,c,2026-11-21,10,0,10,$5,nov,,x,N/A',
+        '3,a,b,c,2/31,10,0,10,$5,nov,,x,N/A',
+        '4,a,b,c,hello,10,0,10,$5,nov,,x,N/A',
+      ),
+      opts,
+    );
+    expect(r.bags.map((b) => b.roastDate)).toEqual(['2026-11-20', '2026-11-21', null, null]);
+    expect(r.bags).toHaveLength(4);
+    expect(r.warnings.map((w) => [w.seq, w.field])).toEqual([
+      [3, 'roast'],
+      [4, 'roast'],
+    ]);
+    expect(r.warnings[0].message).toContain('2/31');
+  });
+  it('warns on mismatches naming field and value; custom idFor', () => {
+    const r = importInventoryCsv(csvDated('7,a,b,c,11/20,100,40,50,$5,nov,,$0.05,99'), {
       ...opts,
       idFor: (s) => `x${s}`,
     });
     expect(r.bags[0].id).toBe('x7');
-    expect(r.warnings).toHaveLength(2);
-    expect(r.warnings.every((w) => w.includes('7'))).toBe(true);
+    expect(r.warnings.map((w) => [w.seq, w.field])).toEqual([
+      [7, 'current'],
+      [7, 'days of roast'],
+    ]);
+    expect(r.warnings[1].message).toContain('99');
   });
-  it('skips blank-id rows and bad rows without throwing', () => {
+  it('sheetDate drives the days-of-roast check; skipped when none', () => {
+    const line = '1,a,b,c,11/20,10,0,10,$5,nov,,x,14';
+    expect(importInventoryCsv(csv(line), opts).warnings).toEqual([]);
+    expect(importInventoryCsv(csv(line), opts).sheetDate).toBeNull();
+    // asOf Dec 4 would be 14 days; override sheetDate makes it mismatch
+    const r = importInventoryCsv(csv(line), { ...opts, sheetDate: '2026-12-10' });
+    expect(r.sheetDate).toBe('2026-12-10');
+    expect(r.warnings).toHaveLength(1);
+    expect(importInventoryCsv(csvDated(line), opts).warnings).toEqual([]);
+  });
+  it('blank current is null in sheet rows', () => {
+    const r = importInventoryCsv(csv('1,a,b,c,,10,0,,$5,nov,,x,N/A'), opts);
+    expect(r.sheet[0].current).toBeNull();
+    expect(r.warnings).toEqual([]);
+  });
+  it('skips blank-id rows and bad rows naming field and value', () => {
     const r = importInventoryCsv(
       csv(',,,,,,,,,,,,', '2,a,b,c,,abc,0,0,$5,nov,,x,N/A', '3,a,b,c,,10,,10,$5,nov,,$0.5,N/A'),
       opts,
@@ -91,6 +150,23 @@ describe('importInventoryCsv', () => {
     expect(r.bags.map((b) => b.seq)).toEqual([3]);
     expect(r.bags[0].consumedG).toBe(0);
     expect(r.warnings).toHaveLength(1);
-    expect(r.warnings[0]).toContain('2');
+    expect(r.warnings[0]).toMatchObject({ seq: 2, field: 'amount' });
+    expect(r.warnings[0].message).toContain('abc');
+  });
+  it('skips later duplicate seq', () => {
+    const r = importInventoryCsv(
+      csv('1,first,b,c,,10,0,10,$5,nov,,x,N/A', '1,second,b,c,,10,0,10,$5,nov,,x,N/A'),
+      opts,
+    );
+    expect(r.bags.map((b) => b.roaster)).toEqual(['first']);
+    expect(r.warnings).toHaveLength(1);
+    expect(r.warnings[0]).toMatchObject({ seq: 1, field: 'id' });
+  });
+  it('missing headers: zero bags and ONE warning naming them', () => {
+    const r = importInventoryCsv('id,roaster,description\n1,a,b\n2,c,d\n', opts);
+    expect(r.bags).toEqual([]);
+    expect(r.warnings).toHaveLength(1);
+    expect(r.warnings[0].message).toContain('amount');
+    expect(r.warnings[0].message).toContain('pur. month');
   });
 });
