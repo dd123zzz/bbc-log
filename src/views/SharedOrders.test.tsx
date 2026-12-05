@@ -7,7 +7,7 @@ import { RepoProvider } from '../data/RepoProvider.tsx';
 import { createMemoryRepo } from '../data/memoryRepo.ts';
 import type { Repo } from '../data/repo.ts';
 import { paidOrder } from '../lib/settle/settleFixtures.ts';
-import type { Order } from '../types.ts';
+import type { Invite, Order } from '../types.ts';
 
 afterEach(cleanup);
 
@@ -26,15 +26,36 @@ const unrelated: Order = {
   ...shared,
   id: 'unrelated',
   title: 'Unrelated order',
-  ownerUid: 'someone-else',
-  viewerUids: ['other'],
+  ownerUid: 'stranger',
+  viewerUids: ['demo'],
 };
 
-async function seedOrders(...orders: Order[]) {
+const danielInvite: Invite = {
+  code: 'ABCD1234EFGH',
+  ownerUid: 'owner-1',
+  ownerName: 'Daniel',
+  personId: 'd',
+  personName: 'Me',
+  status: 'approved',
+  createdAt: '2026-12-04T00:00:00Z',
+  claimedUid: 'demo',
+  v: 1,
+};
+
+async function seedOrders(orders: Order[], invites: Invite[] = [danielInvite]) {
   const repo = createMemoryRepo({ storage: null });
-  await repo.commit(
-    orders.map((order) => ({ kind: 'set', path: 'orders/' + order.id, data: { ...order } })),
-  );
+  await repo.commit([
+    ...orders.map((order) => ({
+      kind: 'set' as const,
+      path: 'orders/' + order.id,
+      data: { ...order },
+    })),
+    ...invites.map((invite) => ({
+      kind: 'set' as const,
+      path: 'invites/' + invite.code,
+      data: { ...invite },
+    })),
+  ]);
   return repo;
 }
 
@@ -50,12 +71,22 @@ function open(repo: Repo, path: string) {
 }
 
 it('shows an $80 order and its $40 share read-only, then shows the viewer’s balance', async () => {
-  const repo = await seedOrders(shared, unrelated);
+  const repo = await seedOrders([shared, unrelated]);
   const commit = vi.spyOn(repo, 'commit');
   const subscribe = vi.spyOn(repo, 'subscribeCollection');
   open(repo, '/orders');
   const list = within(await screen.findByRole('list', { name: 'Shared with me' }));
   expect(list.getAllByRole('link')).toHaveLength(1);
+  expect(screen.queryByText('Unrelated order')).toBeNull();
+  expect(
+    subscribe.mock.calls.some(
+      ([path, , options]) =>
+        path === 'invites' &&
+        options?.where?.some(
+          ([field, op, uid]) => field === 'claimedUid' && op === '==' && uid === 'demo',
+        ),
+    ),
+  ).toBe(true);
   const queries = subscribe.mock.calls
     .filter(([path]) => path === 'orders')
     .map((call) => call[2]?.where);
@@ -85,7 +116,7 @@ it.each([
   ['/orders/unrelated', 'Order not found.'],
   ['/orders/shared/edit', 'Order not found.'],
 ])('protects the direct link %s without creating People settings', async (path, message) => {
-  const repo = await seedOrders(shared, unrelated);
+  const repo = await seedOrders([shared, unrelated]);
   const commit = vi.spyOn(repo, 'commit');
   open(repo, path);
   expect(await screen.findByText(message)).toBeTruthy();
@@ -107,9 +138,24 @@ it('nets opposite debts for the same owner without combining other owners’ ord
     ownerUid: shared.ownerUid,
     viewerUids: shared.viewerUids,
   };
-  open(await seedOrders(shared, reverse, other), '/balances');
+  const caseyInvite: Invite = {
+    ...danielInvite,
+    code: 'ABCD1234EFGJ',
+    ownerUid: other.ownerUid,
+    ownerName: 'Casey',
+  };
+  open(await seedOrders([shared, reverse, other], [danielInvite, caseyInvite]), '/balances');
   const daniel = within(await screen.findByRole('region', { name: 'With Daniel' }));
   const casey = within(screen.getByRole('region', { name: 'With Casey' }));
   expect(daniel.getByText('You pay Daniel $12.00')).toBeTruthy();
   expect(casey.getByText('You pay Casey $40.00')).toBeTruthy();
 });
+
+it.each<Invite['status']>(['claimed', 'rejected', 'revoked'])(
+  'keeps a listed order hidden when the invite is %s',
+  async (status) => {
+    open(await seedOrders([shared], [{ ...danielInvite, status }]), '/orders/shared');
+    expect(await screen.findByText('Order not found.')).toBeTruthy();
+    expect(screen.queryByText('Shared coffee order')).toBeNull();
+  },
+);

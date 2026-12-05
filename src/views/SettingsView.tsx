@@ -13,6 +13,7 @@ import { useUid } from '../hooks/useBags.ts';
 import { usePeople } from '../hooks/usePeople.ts';
 import { saveThemeOps } from '../lib/writes/settings.ts';
 import type { ThemePref } from '../types.ts';
+import JoinLedger from './JoinLedger.tsx';
 import { ErrorText } from './sheets/fields.tsx';
 import './views.css';
 
@@ -83,6 +84,7 @@ export default function SettingsView() {
             }
           />
           <ListRow title="People" to="/settings/people" />
+          <JoinLedger />
           <ListRow title="Import inventory" detail="From Google Sheets or CSV" to="/import" />
           {!demo && user && (
             <ListRow
