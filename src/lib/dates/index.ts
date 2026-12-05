@@ -1,0 +1,28 @@
+import type { DateKey, MonthKey } from '../../types.ts';
+
+function parseUtc(d: DateKey): number {
+  const [y, m, day] = d.split('-').map(Number);
+  return Date.UTC(y, m - 1, day);
+}
+
+export function daysBetween(a: DateKey, b: DateKey): number {
+  return Math.round((parseUtc(b) - parseUtc(a)) / 86_400_000);
+}
+
+export function monthKeyOf(d: DateKey): MonthKey {
+  return d.slice(0, 7);
+}
+
+export function addMonths(m: MonthKey, n: number): MonthKey {
+  const [y, mo] = m.split('-').map(Number);
+  const idx = y * 12 + (mo - 1) + n;
+  const ny = Math.floor(idx / 12);
+  const nm = (idx % 12) + 1;
+  return `${String(ny).padStart(4, '0')}-${String(nm).padStart(2, '0')}`;
+}
+
+export function monthsInclusive(from: MonthKey, to: MonthKey): MonthKey[] {
+  const out: MonthKey[] = [];
+  for (let m = from; m <= to; m = addMonths(m, 1)) out.push(m);
+  return out;
+}

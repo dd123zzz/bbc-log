@@ -9,3 +9,26 @@ export interface Person {
   initials: string;
   email?: string;
 }
+
+export interface Portion {
+  grams: Grams;
+  consumedG: Grams;
+  frozenOn: DateKey;
+}
+
+export interface Bag {
+  id: string;
+  seq?: number;
+  roaster: string;
+  name: string;
+  distributor: string;
+  roastDate: DateKey | null;
+  purchased: MonthKey;
+  grams: Grams;
+  costCents: Cents;
+  consumedG: Grams;
+  portions: Record<string, Portion>;
+  note: string;
+  orderRef?: { orderId: string; itemId: string };
+  archived: boolean;
+}

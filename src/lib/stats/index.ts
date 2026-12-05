@@ -1,0 +1,75 @@
+import type { Bag, Cents, DateKey, MonthKey } from '../../types.ts';
+import { addMonths, monthKeyOf } from '../dates/index.ts';
+import { frozenG, shelfG } from '../inventory/index.ts';
+
+const r1 = (x: number): number => Math.round(x * 10) / 10;
+
+export function canonicalName(s: string): string {
+  return s.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+export function stockOnHand(bags: Bag[]): { shelfG: number; frozenG: number; totalG: number } {
+  let s = 0;
+  let f = 0;
+  for (const b of bags) {
+    if (b.archived) continue;
+    s += shelfG(b);
+    f += frozenG(b);
+  }
+  return { shelfG: r1(s), frozenG: r1(f), totalG: r1(s + f) };
+}
+
+export function totalSpendCents(bags: Bag[]): Cents {
+  return bags.reduce((a, b) => a + b.costCents, 0);
+}
+
+export function spendByMonth(bags: Bag[]): Record<MonthKey, Cents> {
+  const out: Record<MonthKey, Cents> = {};
+  for (const b of bags) out[b.purchased] = (out[b.purchased] ?? 0) + b.costCents;
+  return out;
+}
+
+export function avgPerPurchaseMonthCents(bags: Bag[]): Cents {
+  const by = spendByMonth(bags);
+  const n = Object.keys(by).length;
+  return n === 0 ? 0 : Math.round(totalSpendCents(bags) / n);
+}
+
+export function rollingAverageCents(bags: Bag[], today: DateKey, months: number): Cents {
+  if (months <= 0) return 0;
+  const end = monthKeyOf(today);
+  const start = addMonths(end, -(months - 1));
+  let sum = 0;
+  for (const b of bags) if (b.purchased >= start && b.purchased <= end) sum += b.costCents;
+  return Math.round(sum / months);
+}
+
+export interface NameSpend {
+  name: string;
+  key: string;
+  bags: number;
+  cents: Cents;
+}
+
+export function groupByName<T>(
+  items: T[],
+  nameOf: (t: T) => string,
+): Map<string, { name: string; items: T[] }> {
+  const m = new Map<string, { name: string; items: T[] }>();
+  for (const it of items) {
+    const name = nameOf(it).trim().replace(/\s+/g, ' ');
+    const key = canonicalName(name);
+    const g = m.get(key);
+    if (g) g.items.push(it);
+    else m.set(key, { name, items: [it] });
+  }
+  return m;
+}
+
+export function spendByRoaster(bags: Bag[]): NameSpend[] {
+  const out: NameSpend[] = [];
+  for (const [key, g] of groupByName(bags, (b) => b.roaster)) {
+    out.push({ name: g.name, key, bags: g.items.length, cents: totalSpendCents(g.items) });
+  }
+  return out.sort((a, b) => b.cents - a.cents || a.name.localeCompare(b.name));
+}
