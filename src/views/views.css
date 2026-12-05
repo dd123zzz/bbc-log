@@ -216,3 +216,8 @@ textarea.field__input {
 .settings-email {
   overflow-wrap: anywhere;
 }
+
+.settings-account-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}

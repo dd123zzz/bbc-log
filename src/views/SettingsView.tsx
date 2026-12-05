@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useAuth } from '../auth/AuthProvider.tsx';
+import { PASSWORD_RESET_MESSAGE, useAuth } from '../auth/AuthProvider.tsx';
 import {
   Button,
   Card,
@@ -25,22 +25,30 @@ const appearanceOptions: { value: ThemePref; label: string }[] = [
 export default function SettingsView() {
   const repo = useRepo();
   const uid = useUid();
-  const { demo, user, signOut } = useAuth();
+  const { demo, user, resetPassword, signOut } = useAuth();
   const { settings, loading, error } = usePeople();
   const [pending, setPending] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [signingOut, setSigningOut] = useState(false);
+  const [accountAction, setAccountAction] = useState<'reset' | 'sign-out' | null>(null);
+  const [accountStatus, setAccountStatus] = useState<string | null>(null);
   const [accountError, setAccountError] = useState<string | null>(null);
 
-  async function leaveAccount() {
-    setSigningOut(true);
+  async function updateAccount(action: 'reset' | 'sign-out') {
+    if (accountAction || !user) return;
+    setAccountAction(action);
     setAccountError(null);
+    setAccountStatus(null);
     try {
-      await signOut();
+      if (action === 'reset') {
+        await resetPassword(user.email);
+        setAccountStatus(PASSWORD_RESET_MESSAGE);
+      } else {
+        await signOut();
+      }
     } catch (cause) {
-      setAccountError(cause instanceof Error ? cause.message : 'Could not sign out');
+      setAccountError(cause instanceof Error ? cause.message : 'Could not update your account');
     } finally {
-      setSigningOut(false);
+      setAccountAction(null);
     }
   }
 
@@ -81,19 +89,33 @@ export default function SettingsView() {
               title="Account"
               detail={<span className="settings-email">{user.email}</span>}
               actions={
-                <Button
-                  variant="secondary"
-                  disabled={signingOut}
-                  onClick={() => void leaveAccount()}
-                >
-                  Sign out
-                </Button>
+                <div className="actions settings-account-actions">
+                  <Button
+                    variant="secondary"
+                    disabled={!!accountAction}
+                    onClick={() => void updateAccount('reset')}
+                  >
+                    Change password
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    disabled={!!accountAction}
+                    onClick={() => void updateAccount('sign-out')}
+                  >
+                    Sign out
+                  </Button>
+                </div>
               }
             />
           )}
         </ListGroup>
       </Card>
       <ErrorText message={error?.message ?? saveError} />
+      {accountStatus && (
+        <p className="hint" role="status">
+          {accountStatus}
+        </p>
+      )}
       <ErrorText message={accountError} />
     </>
   );

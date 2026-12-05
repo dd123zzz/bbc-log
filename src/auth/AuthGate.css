@@ -26,3 +26,24 @@
 .sign-in__card [role='alert'] {
   color: var(--negative);
 }
+
+.sign-in__form {
+  display: grid;
+  gap: 16px;
+  width: 100%;
+}
+
+.sign-in__form .field {
+  text-align: left;
+}
+
+.sign-in__link {
+  justify-self: center;
+  padding: 0 12px;
+  min-height: 44px;
+  border: 0;
+  background: var(--surface-1);
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+}

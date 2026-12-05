@@ -8,20 +8,23 @@ import { RepoProvider } from './data/RepoProvider.tsx';
 import { createMemoryRepo } from './data/memoryRepo.ts';
 
 const auth = vi.hoisted(() => {
-  const user = {
-    uid: 'real-user',
-    email: 'owner@example.com',
-    emailVerified: true,
-    displayName: 'Owner',
-  };
+  const user = { uid: 'real-user', email: 'owner@example.com', displayName: 'Owner' };
   let listener: (state: typeof user | null) => void;
   return {
+    db: {},
+    instance: {},
     observe: vi.fn((_auth: unknown, cb: typeof listener) => {
       listener = cb;
       cb(null);
       return () => {};
     }),
-    popup: vi.fn(async () => listener(user)),
+    create: vi.fn<(auth: unknown, email: string, password: string) => Promise<void>>(async () =>
+      listener(user),
+    ),
+    signIn: vi.fn<(auth: unknown, email: string, password: string) => Promise<void>>(async () =>
+      listener(user),
+    ),
+    reset: vi.fn<(auth: unknown, email: string) => Promise<void>>(async () => {}),
     signOut: vi.fn(async () => listener(null)),
     terminate: vi.fn(async () => {}),
     clearPersistence: vi.fn(async () => {}),
@@ -29,7 +32,7 @@ const auth = vi.hoisted(() => {
   };
 });
 vi.mock('./firebase.ts', () => ({
-  getFirebase: () => ({ auth: {}, db: {} }),
+  getFirebase: () => ({ auth: auth.instance, db: auth.db }),
   reloadApp: auth.reload,
 }));
 vi.mock('firebase/firestore', () => ({
@@ -37,9 +40,10 @@ vi.mock('firebase/firestore', () => ({
   clearIndexedDbPersistence: auth.clearPersistence,
 }));
 vi.mock('firebase/auth', () => ({
-  GoogleAuthProvider: class {},
   onIdTokenChanged: auth.observe,
-  signInWithPopup: auth.popup,
+  createUserWithEmailAndPassword: auth.create,
+  signInWithEmailAndPassword: auth.signIn,
+  sendPasswordResetEmail: auth.reset,
   signOut: auth.signOut,
 }));
 
@@ -66,8 +70,38 @@ describe('App (demo mode)', () => {
   });
 });
 
-describe('Google sign-in', () => {
-  it('uses a popup, opens the original route, and lets the account sign out', async () => {
+function openSignIn() {
+  render(
+    <AuthProvider demo={false}>
+      <AuthGate>
+        <p>Signed in</p>
+      </AuthGate>
+    </AuthProvider>,
+  );
+}
+
+async function fillCredentials() {
+  fireEvent.change(await screen.findByLabelText('Email'), {
+    target: { value: 'owner@example.com' },
+  });
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password123' } });
+}
+
+describe('Email and password sign-in', () => {
+  it('creates an account and opens the app immediately', async () => {
+    openSignIn();
+    fireEvent.click(await screen.findByRole('radio', { name: 'Create account' }));
+    await fillCredentials();
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    expect(await screen.findByText('Signed in')).toBeTruthy();
+    expect(auth.create).toHaveBeenCalledExactlyOnceWith(
+      auth.instance,
+      'owner@example.com',
+      'password123',
+    );
+  });
+
+  it('signs in, opens the original route, and clears local data before signing out', async () => {
     window.history.replaceState(null, '', '#/settings');
     const repo = createMemoryRepo({ storage: null });
     const subscribe = vi.spyOn(repo, 'subscribeDoc');
@@ -80,41 +114,87 @@ describe('Google sign-in', () => {
         </AuthGate>
       </AuthProvider>,
     );
-    const button = await screen.findByRole('button', { name: 'Sign in with Google' });
+    await fillCredentials();
     expect(screen.getByRole('heading', { name: 'BBC Log' })).toBeTruthy();
-    fireEvent.click(button);
+    expect(screen.queryByRole('button', { name: /Google/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
     expect(await screen.findByText('owner@example.com')).toBeTruthy();
-    expect(auth.popup).toHaveBeenCalledTimes(1);
+    expect(auth.signIn).toHaveBeenCalledExactlyOnceWith(
+      auth.instance,
+      'owner@example.com',
+      'password123',
+    );
     expect(subscribe.mock.calls.map(([path]) => path)).toContain('users/real-user');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Change password' }));
+    expect((await screen.findByRole('status')).textContent).toBe(
+      'If an account exists for that email, we sent a reset link.',
+    );
+    expect(auth.reset).toHaveBeenCalledExactlyOnceWith(auth.instance, 'owner@example.com');
+
+    auth.clearPersistence.mockRejectedValueOnce(new Error('Another tab is open'));
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
-    expect(await screen.findByRole('button', { name: 'Sign in with Google' })).toBeTruthy();
+    expect((await screen.findByRole('alert')).textContent).toMatch('Could not clear local data.');
+    expect(auth.signOut).not.toHaveBeenCalled();
+    expect(auth.reload).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeTruthy();
     expect(auth.signOut).toHaveBeenCalledTimes(1);
-    expect(auth.terminate).toHaveBeenCalledBefore(auth.clearPersistence);
+    expect(auth.terminate).toHaveBeenCalledWith(auth.db);
+    expect(auth.clearPersistence).toHaveBeenCalledWith(auth.db);
+    expect(auth.terminate.mock.invocationCallOrder.at(-1)).toBeLessThan(
+      auth.clearPersistence.mock.invocationCallOrder.at(-1)!,
+    );
     expect(auth.clearPersistence).toHaveBeenCalledBefore(auth.signOut);
     expect(auth.signOut).toHaveBeenCalledBefore(auth.reload);
   });
 
+  it.each([undefined, 'auth/user-not-found', 'auth/network-request-failed'])(
+    'keeps password reset feedback generic (%s)',
+    async (code) => {
+      if (code) auth.reset.mockRejectedValueOnce({ code });
+      openSignIn();
+      fireEvent.click(await screen.findByRole('button', { name: 'Forgot password?' }));
+      fireEvent.change(screen.getByLabelText('Email'), {
+        target: { value: 'someone@example.com' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Send reset link' }));
+      expect((await screen.findByRole('status')).textContent).toBe(
+        'If an account exists for that email, we sent a reset link.',
+      );
+      expect(auth.reset).toHaveBeenCalledExactlyOnceWith(auth.instance, 'someone@example.com');
+      expect(screen.queryByRole('alert')).toBeNull();
+    },
+  );
+
   it.each([
-    [
-      'auth/popup-blocked',
-      'Your browser blocked the sign-in popup. Allow popups for this site and try again.',
-    ],
-    [
-      'auth/popup-closed-by-user',
-      'The sign-in window closed before you finished. Please try again.',
-    ],
+    ['auth/invalid-credential', 'Email or password is incorrect'],
+    ['auth/user-not-found', 'Email or password is incorrect'],
+    ['auth/wrong-password', 'Email or password is incorrect'],
     ['auth/network-request-failed', 'Check your internet connection and try again.'],
-  ])('shows a friendly error for %s', async (code, message) => {
-    auth.popup.mockRejectedValueOnce({ code });
-    render(
-      <AuthProvider demo={false}>
-        <AuthGate>
-          <p>Signed in</p>
-        </AuthGate>
-      </AuthProvider>,
-    );
-    fireEvent.click(await screen.findByRole('button', { name: 'Sign in with Google' }));
+    ['auth/too-many-requests', 'Too many attempts. Wait a little while and try again.'],
+  ])('shows a usable sign-in error for %s', async (code, message) => {
+    auth.signIn.mockRejectedValueOnce({ code });
+    openSignIn();
+    await fillCredentials();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
     expect((await screen.findByRole('alert')).textContent).toBe(message);
     expect(screen.queryByText('Signed in')).toBeNull();
+  });
+
+  it.each([
+    [
+      'auth/email-already-in-use',
+      'An account already uses this email. Sign in or reset your password.',
+    ],
+    ['auth/weak-password', 'Use a password with at least 6 characters.'],
+  ])('explains an account creation error for %s', async (code, message) => {
+    auth.create.mockRejectedValueOnce({ code });
+    openSignIn();
+    fireEvent.click(await screen.findByRole('radio', { name: 'Create account' }));
+    await fillCredentials();
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(message);
   });
 });

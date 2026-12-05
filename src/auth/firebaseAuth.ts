@@ -1,26 +1,33 @@
 import {
-  GoogleAuthProvider,
+  createUserWithEmailAndPassword,
   onIdTokenChanged,
-  signInWithPopup,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
   signOut,
   type Auth,
 } from 'firebase/auth';
 import { clearIndexedDbPersistence, terminate, type Firestore } from 'firebase/firestore';
 import type { AuthBackend } from './AuthProvider.tsx';
 
-const messages: Readonly<Record<string, string>> = {
-  'auth/popup-blocked':
-    'Your browser blocked the sign-in popup. Allow popups for this site and try again.',
-  'auth/popup-closed-by-user': 'The sign-in window closed before you finished. Please try again.',
-  'auth/cancelled-popup-request':
-    'The sign-in window closed before you finished. Please try again.',
+const commonMessages: Readonly<Record<string, string>> = {
   'auth/network-request-failed': 'Check your internet connection and try again.',
-  'auth/unauthorized-domain': 'This domain is not authorized for Google sign-in.',
+  'auth/too-many-requests': 'Too many attempts. Wait a little while and try again.',
+};
+const createMessages: Readonly<Record<string, string>> = {
+  'auth/email-already-in-use':
+    'An account already uses this email. Sign in or reset your password.',
+  'auth/invalid-email': 'Enter a valid email address.',
+  'auth/weak-password': 'Use a password with at least 6 characters.',
+  'auth/password-does-not-meet-requirements': 'Choose a password that meets the password policy.',
 };
 
-function friendlyError(cause: unknown, fallback: string): Error {
+function friendlyError(
+  cause: unknown,
+  fallback: string,
+  messages: Readonly<Record<string, string>> = {},
+): Error {
   const code = typeof cause === 'object' && cause && 'code' in cause ? String(cause.code) : '';
-  return new Error(messages[code] ?? fallback, { cause });
+  return new Error(commonMessages[code] ?? messages[code] ?? fallback, { cause });
 }
 
 export function createFirebaseAuth(auth: Auth, db: Firestore, reload: () => void): AuthBackend {
@@ -33,18 +40,35 @@ export function createFirebaseAuth(auth: Auth, db: Firestore, reload: () => void
             user && {
               uid: user.uid,
               email: user.email ?? '',
-              emailVerified: user.emailVerified,
               displayName: user.displayName ?? '',
             },
           ),
         (cause) => onError(friendlyError(cause, 'Could not check your sign-in. Please try again.')),
       );
     },
-    async signIn() {
+    async signIn(email, password) {
       try {
-        await signInWithPopup(auth, new GoogleAuthProvider());
+        await signInWithEmailAndPassword(auth, email, password);
       } catch (cause) {
-        throw friendlyError(cause, 'Could not sign in with Google. Please try again.');
+        throw friendlyError(cause, 'Email or password is incorrect');
+      }
+    },
+    async createAccount(email, password) {
+      try {
+        await createUserWithEmailAndPassword(auth, email, password);
+      } catch (cause) {
+        throw friendlyError(
+          cause,
+          'Could not create your account. Please try again.',
+          createMessages,
+        );
+      }
+    },
+    async resetPassword(email) {
+      try {
+        await sendPasswordResetEmail(auth, email);
+      } catch (cause) {
+        throw friendlyError(cause, 'Could not send a reset link. Please try again.');
       }
     },
     async signOut() {

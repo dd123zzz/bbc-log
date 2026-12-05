@@ -6,11 +6,12 @@ export interface AuthUser {
   uid: string;
   email: string;
   displayName: string;
-  emailVerified: boolean;
 }
 
 interface AuthActions {
-  signIn(): Promise<void>;
+  signIn(email: string, password: string): Promise<void>;
+  createAccount(email: string, password: string): Promise<void>;
+  resetPassword(email: string): Promise<void>;
   signOut(): Promise<void>;
 }
 
@@ -29,10 +30,16 @@ export const DEMO_USER: AuthUser = {
   uid: 'demo',
   email: 'demo@example.com',
   displayName: 'Demo',
-  emailVerified: true,
 };
 
-const inactiveActions: AuthActions = { signIn: async () => {}, signOut: async () => {} };
+const inactiveActions: AuthActions = {
+  signIn: async () => {},
+  createAccount: async () => {},
+  resetPassword: async () => {},
+  signOut: async () => {},
+};
+
+export const PASSWORD_RESET_MESSAGE = 'If an account exists for that email, we sent a reset link.';
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children, demo = isDemo }: { children: ReactNode; demo?: boolean }) {
