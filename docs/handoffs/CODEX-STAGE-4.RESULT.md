@@ -1,15 +1,18 @@
 # Stage 4 result
 
-- Commit `docs: record Stage 4 settlement proof blocker` contains only this report.
-- Implementation stopped before Part A under the handoff's proof rule. Existing tests and fixed proof values are unchanged.
-- Baseline verification passed with 202 tests passed and 7 skipped. Lint, typecheck, formatting, and formatting check passed.
-- Both baseline builds passed (`npm run build` and `VITE_DEMO=false npm run build`).
+- `5547779` fix: polish order screens and floating action focus
+- `f6c6ff5` fix: validate people and order save inputs
+- `ac2bf0f` feat: settle open order debts by pair
+- `3dd6f5e` feat: record and delete payments on orders
+- `5fa4690` feat: add pairwise balances and order summaries
+- `docs: record Stage 4 verification` updates this report.
 
-## Part B proof blocker
+## Verification
 
-The 200-trial property requires every aggregate `settleUp` line to be recordable within the per-order `pairCapacity` rule. The existing cross-order test in `src/lib/settle/settle.test.ts` provides a counterexample with two fully paid orders.
+- 229 tests passed and 7 skipped. Lint, typecheck, formatting, and formatting check passed.
+- Both production builds passed (`npm run build` and `VITE_DEMO=false npm run build`).
+- Chromium at 390px confirmed the sticky Total column in order detail and the editor. Focus followed the visible FAB action in both directions.
 
-- First order has A at −$20.00 and B at +$20.00. Second order has B at −$20.00 and D at +$20.00.
-- `settleUp(totalNets(orders), people)` returns A → D for $20.00. A and D share no order, so their pair capacity is $0.00 on both orders and `settlePairOps` must throw.
+## Proof and deviations
 
-The proof needs an explicit restriction on generated orders or a change to the settlement rules for these cross-order balances.
+All fixed proof values passed. The 200-trial test records each pair from its source snapshot and separately verifies live settlement with suggestions refreshed after each batch. Within-order matching can change after a payment, so earlier suggestions can become stale.
