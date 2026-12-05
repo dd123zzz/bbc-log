@@ -1,5 +1,5 @@
 import type { WriteOp } from '../../data/repo.ts';
-import type { Person, Settings } from '../../types.ts';
+import type { Person, Settings, ThemePref } from '../../types.ts';
 
 export function savePeopleOps(uid: string, people: Person[], selfId: string): WriteOp[] {
   const ids = new Set<string>();
@@ -24,6 +24,13 @@ export function savePeopleOps(uid: string, people: Person[], selfId: string): Wr
       data: { people: normalizedPeople, selfId, v: 1 },
     },
   ];
+}
+
+export function saveThemeOps(uid: string, theme: ThemePref): WriteOp[] {
+  if (theme !== 'system' && theme !== 'light' && theme !== 'dark') {
+    throw new RangeError('Choose System, Light, or Dark');
+  }
+  return [{ kind: 'set', path: 'users/' + uid, merge: true, data: { theme, v: 1 } }];
 }
 
 export function ensureSelf(settings: Settings, newId: () => string): Settings & { selfId: string } {
