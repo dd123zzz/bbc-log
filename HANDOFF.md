@@ -15,6 +15,8 @@
 - 2026-12-04 (Stage 2 implementer notes): Log-entry delete has no confirm step (add before production). Re-import overwrites bags with the same `import-{seq}` id; the import screen warns.
 - 2026-12-04: **Coding goes to Codex (GPT-6.2 Sol/Astra) via handoff docs** in the `~/bbc-log-prebuild` worktree, on a per-stage branch. The orchestrator writes the specs, runs Opus reviews, verifies, and merges with the user's approval.
 - 2026-12-04: When the page scrolls, the FAB shrinks into the compact title bar (user decision).
+- 2026-12-05: Adding or removing a participant re-splits every item evenly, even when grams were set by hand (user decision).
+- 2026-12-05: Settling with a person spreads one payment across that pair's open orders, oldest first, as one batch (one payment per order, per D4).
 - 2026-12-04: Visual direction is "Solid Glass" (docs/DESIGN.md): Apple's floating capsule shapes, fully opaque.
 
 ## Progress
@@ -26,3 +28,4 @@
 | 2026-12-04 | Stage 2 | Usage write builders + replay proof (842e515); Shelf, Freezer, bag detail, Log/Correct/Freeze sheets, `/import` with paste/file and `importBatches` (86557d4). Roast-age tokens added to `tokens.css`. 128 tests pass. Views tested in jsdom (optimistic brew, freeze, delete, import). | User check-in, then Stage 3 (merge GPT prebuild if ready) |
 | 2026-12-04 | Stage 2 hardening | The Opus review found 1 HIGH issue (re-import wiped app usage) and 2 MED issues (float drift blocked freeze undo; double delete). A real-data browser QA found layout issues. All were fixed in cf2bd3a: re-import skips existing bags by default (replace needs an opt-in plus a confirm), delete guards and a confirm sheet, commit-time dating, one-tap repeat, no-wrap grams. 136 tests pass. Browser QA passed on the real sheet (46 bags, 3350.8 g, $668.70; re-import 0 new / 46 skipped). | User Stage 2 check-in |
 | 2026-12-04 | Stage 2 closed; Stage 3 prep | The user approved Stage 2. Codex's Stage 3–5 pure logic was verified by an Opus review (spec numbers exact, dry-run merge clean) and merged as a573114 (158 tests). The Stage 3 Codex handoff is at `docs/handoffs/CODEX-STAGE-3.md` on branch `codex/stage-3` in `~/bbc-log-prebuild`. | User runs Codex for Stage 3 |
+| 2026-12-05 | Stage 3 | Codex built People, Orders, the order detail and editor (allocation grid, live summary, validation), re-save that keeps usage, bag edit (roast date), and FAB shrink. The Opus review said safe to merge (7 LOW items). Browser QA passed 15/15 ($82.00 order, EUR $63.25, edit after brew keeps 10 g). The user approved, and it was merged as 5341802 (209 tests). The Stage 4 handoff (Stage 3 polish + payments, balances, and settle-up) is at `docs/handoffs/CODEX-STAGE-4.md` on `codex/stage-4`. | User runs Codex for Stage 4 |
