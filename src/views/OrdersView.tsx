@@ -1,51 +1,21 @@
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Card, LargeTitle, ListGroup, ListRow } from '../components/index.ts';
 import { PlusIcon } from '../components/icons.tsx';
-import { useOrders } from '../hooks/useOrders.ts';
+import { useOrderBalances } from '../hooks/useOrderBalances.ts';
 import { usePeople } from '../hooks/usePeople.ts';
 import { formatCents } from '../lib/format/index.ts';
-import { orderNets } from '../lib/settle/index.ts';
-import { personShares, validateOrder } from '../lib/splits/index.ts';
-import type { Order } from '../types.ts';
+import { MyNet } from './BalanceTable.tsx';
 import './views.css';
-
-function calculateRow(order: Order, selfId?: string) {
-  try {
-    validateOrder(order);
-    const shares = personShares(order);
-    const nets = orderNets(order);
-    return { share: selfId ? shares[selfId]?.totalCents : undefined, nets };
-  } catch {
-    return null;
-  }
-}
-
-function OrderRow({ order, selfId }: { order: Order; selfId?: string }) {
-  const to = '/orders/' + order.id;
-  const calculated = calculateRow(order, selfId);
-  if (!calculated) {
-    return <ListRow title={order.title} detail="Couldn't calculate this order" to={to} />;
-  }
-  const { share } = calculated;
-  const itemCount = order.items.length;
-  return (
-    <ListRow
-      title={order.title}
-      detail={order.date + ' · ' + itemCount + (itemCount === 1 ? ' item' : ' items')}
-      trailing={share === undefined ? undefined : 'My share ' + formatCents(share)}
-      to={to}
-    />
-  );
-}
 
 export default function OrdersView() {
   const navigate = useNavigate();
-  const { orders, loading, error } = useOrders();
+  const { rows, totals, loading, error, hasInvalidOrders } = useOrderBalances();
   const {
     settings: { selfId },
+    loading: peopleLoading,
   } = usePeople();
-  const sorted = [...orders].sort((a, b) =>
-    String(b.date ?? '').localeCompare(String(a.date ?? '')),
+  const sorted = rows.toSorted((a, b) =>
+    String(b.order.date ?? '').localeCompare(String(a.order.date ?? '')),
   );
   return (
     <>
@@ -53,19 +23,57 @@ export default function OrdersView() {
         title="Orders"
         action={{ label: 'New order', icon: <PlusIcon />, onClick: () => navigate('/orders/new') }}
       />
+      {!loading && !peopleLoading && !error && (
+        <Card className="balances-card">
+          <Link to="/balances" className="balances-card__link">
+            <span>Balances</span>{' '}
+            <MyNet net={selfId && Object.hasOwn(totals, selfId) ? totals[selfId] : 0} />
+            <span aria-hidden="true">›</span>
+          </Link>
+          {hasInvalidOrders && <p className="hint">Some orders couldn't be included.</p>}
+        </Card>
+      )}
       {error && (
         <p role="alert" className="banner">
           {error.message}
         </p>
       )}
       {loading && <p className="empty">Loading…</p>}
-      {!loading && !error && orders.length === 0 && <p className="empty">No orders yet.</p>}
+      {!loading && !error && rows.length === 0 && <p className="empty">No orders yet.</p>}
       {sorted.length > 0 && (
         <Card>
           <ListGroup aria-label="Orders">
-            {sorted.map((order) => (
-              <OrderRow key={order.id} order={order} selfId={selfId} />
-            ))}
+            {sorted.map(({ order, calculated }) => {
+              const to = '/orders/' + order.id;
+              if (!calculated) {
+                return (
+                  <ListRow
+                    key={order.id}
+                    title={order.title}
+                    detail="Couldn't calculate this order"
+                    to={to}
+                  />
+                );
+              }
+              const share = selfId ? calculated.shares[selfId]?.totalCents : undefined;
+              const net =
+                selfId && Object.hasOwn(calculated.nets, selfId) ? calculated.nets[selfId] : 0;
+              const itemCount = order.items.length;
+              return (
+                <ListRow
+                  key={order.id}
+                  title={order.title}
+                  to={to}
+                  detail={order.date + ' · ' + itemCount + (itemCount === 1 ? ' item' : ' items')}
+                  trailing={
+                    <span className="order-row-balances">
+                      {share !== undefined && <span>My share {formatCents(share)}</span>}
+                      {selfId && <MyNet net={net} settled="Settled" />}
+                    </span>
+                  }
+                />
+              );
+            })}
           </ListGroup>
         </Card>
       )}

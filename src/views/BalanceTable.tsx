@@ -43,3 +43,15 @@ export function BalanceTable({
     </Card>
   );
 }
+
+export function MyNet({ net, settled = 'All settled' }: { net: number; settled?: string }) {
+  return (
+    <strong data-net={Math.sign(net)} className="tabular">
+      {net > 0
+        ? "You're owed " + formatCents(net)
+        : net < 0
+          ? 'You owe ' + formatCents(-net)
+          : settled}
+    </strong>
+  );
+}

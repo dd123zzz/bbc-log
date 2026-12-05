@@ -158,3 +158,36 @@
 .order-save button {
   margin-inline-start: auto;
 }
+
+.balances-card {
+  margin-bottom: 12px;
+}
+
+.balances-card__link {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-height: 52px;
+  padding: 12px 16px;
+}
+
+.balances-card__link strong {
+  margin-inline-start: auto;
+}
+
+.balances-card--summary {
+  padding: 16px;
+}
+
+.balances-card > .hint {
+  padding-inline: 16px;
+}
+
+.order-row-balances {
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+  font-size: var(--fs-footnote);
+}
