@@ -18,7 +18,7 @@ export function OrderSharesTable({
   return (
     <Card>
       <div className="order-table-scroll" role="region" aria-label="Order shares" tabIndex={0}>
-        <table className="order-table tabular" aria-label="Per-person shares">
+        <table className="order-table order-shares tabular" aria-label="Per-person shares">
           <thead>
             <tr>
               <th scope="col">Person</th>

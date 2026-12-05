@@ -43,6 +43,14 @@
   font-weight: 600;
 }
 
+.order-shares tr > :last-child {
+  position: sticky;
+  right: 0;
+  background: var(--surface-1);
+  border-left: 1px solid var(--hairline);
+  z-index: 1;
+}
+
 .order-payments {
   margin-top: 16px;
 }

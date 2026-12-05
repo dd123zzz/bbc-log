@@ -209,3 +209,26 @@ it('edits the foreign currency rate and saves the exact EUR breakdown', async ()
       .map((cell) => cell.textContent),
   ).toEqual(['$55.00', '$8.25', '$63.25']);
 });
+
+it('requires a fresh rate when switching away from USD', async () => {
+  const repo = await seeded();
+  renderAt(repo, '/orders/new');
+  await screen.findByLabelText('Title');
+  enter('Title', 'Coffee order');
+  addItem(1, 'Coffee', '100', '50');
+  const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Save' });
+  expect(save.disabled).toBe(false);
+
+  enter('Currency', 'EUR');
+  expect(screen.getByLabelText<HTMLInputElement>('USD per 1 EUR').value).toBe('');
+  expect(screen.getByRole('alert').textContent).toBe('Enter the exchange rate (USD per 1 EUR)');
+  expect(save.disabled).toBe(true);
+  enter('USD per 1 EUR', '1.10');
+  expect(save.disabled).toBe(false);
+
+  enter('Currency', 'USD');
+  expect(save.disabled).toBe(false);
+  enter('Currency', 'EUR');
+  expect(screen.getByLabelText<HTMLInputElement>('USD per 1 EUR').value).toBe('');
+  expect(save.disabled).toBe(true);
+});

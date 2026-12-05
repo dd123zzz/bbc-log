@@ -4,8 +4,39 @@ import { PlusIcon } from '../components/icons.tsx';
 import { useOrders } from '../hooks/useOrders.ts';
 import { usePeople } from '../hooks/usePeople.ts';
 import { formatCents } from '../lib/format/index.ts';
-import { personShares } from '../lib/splits/index.ts';
+import { orderNets } from '../lib/settle/index.ts';
+import { personShares, validateOrder } from '../lib/splits/index.ts';
+import type { Order } from '../types.ts';
 import './views.css';
+
+function calculateRow(order: Order, selfId?: string) {
+  try {
+    validateOrder(order);
+    const shares = personShares(order);
+    const nets = orderNets(order);
+    return { share: selfId ? shares[selfId]?.totalCents : undefined, nets };
+  } catch {
+    return null;
+  }
+}
+
+function OrderRow({ order, selfId }: { order: Order; selfId?: string }) {
+  const to = '/orders/' + order.id;
+  const calculated = calculateRow(order, selfId);
+  if (!calculated) {
+    return <ListRow title={order.title} detail="Couldn't calculate this order" to={to} />;
+  }
+  const { share } = calculated;
+  const itemCount = order.items.length;
+  return (
+    <ListRow
+      title={order.title}
+      detail={order.date + ' · ' + itemCount + (itemCount === 1 ? ' item' : ' items')}
+      trailing={share === undefined ? undefined : 'My share ' + formatCents(share)}
+      to={to}
+    />
+  );
+}
 
 export default function OrdersView() {
   const navigate = useNavigate();
@@ -13,7 +44,9 @@ export default function OrdersView() {
   const {
     settings: { selfId },
   } = usePeople();
-  const sorted = [...orders].sort((a, b) => b.date.localeCompare(a.date));
+  const sorted = [...orders].sort((a, b) =>
+    String(b.date ?? '').localeCompare(String(a.date ?? '')),
+  );
   return (
     <>
       <LargeTitle
@@ -30,19 +63,9 @@ export default function OrdersView() {
       {sorted.length > 0 && (
         <Card>
           <ListGroup aria-label="Orders">
-            {sorted.map((order) => {
-              const share = selfId ? personShares(order)[selfId]?.totalCents : undefined;
-              const itemCount = order.items.length;
-              return (
-                <ListRow
-                  key={order.id}
-                  title={order.title}
-                  detail={order.date + ' · ' + itemCount + (itemCount === 1 ? ' item' : ' items')}
-                  trailing={share === undefined ? undefined : 'My share ' + formatCents(share)}
-                  to={'/orders/' + order.id}
-                />
-              );
-            })}
+            {sorted.map((order) => (
+              <OrderRow key={order.id} order={order} selfId={selfId} />
+            ))}
           </ListGroup>
         </Card>
       )}

@@ -1,10 +1,11 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react';
 import { PlusIcon } from './icons.tsx';
 import './Button.css';
 import './Fab.css';
 
 type FabProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'aria-label' | 'children'> & {
   'aria-label': string;
+  ref?: Ref<HTMLButtonElement>;
   collapsed?: boolean;
   icon?: ReactNode;
 };
@@ -26,7 +27,8 @@ export function Fab({
       data-collapsed={collapsed}
       aria-label={label}
       aria-hidden={collapsed || undefined}
-      disabled={collapsed || disabled}
+      inert={collapsed}
+      disabled={disabled}
     >
       {icon}
     </button>

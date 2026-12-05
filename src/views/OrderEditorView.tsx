@@ -215,6 +215,9 @@ function Editor({
   const order = orderFromDraft(draft);
   let validation: string | null = null;
   try {
+    if (/^[A-Z]{3}$/.test(order.currency) && order.currency !== 'USD' && !draft.fxRate.trim()) {
+      throw new Error('Enter the exchange rate (USD per 1 ' + order.currency + ')');
+    }
     validateDraft(order);
   } catch (error) {
     validation = error instanceof Error ? error.message : 'Check the order fields';
@@ -233,6 +236,15 @@ function Editor({
 
   function patch(fields: Partial<OrderDraft>) {
     change((current) => ({ ...current, ...fields }));
+  }
+
+  function changeCurrency(value: string) {
+    change((current) => {
+      const currency = value.toUpperCase();
+      const code = currency.trim();
+      const fxRate = code === 'USD' ? '1' : code === current.currency.trim() ? current.fxRate : '';
+      return { ...current, currency, fxRate };
+    });
   }
 
   function updateItem(id: string, fields: Partial<DraftItem>) {
@@ -358,11 +370,12 @@ function Editor({
             maxLength={3}
             autoCapitalize="characters"
             value={draft.currency}
-            onChange={(currency) => patch({ currency: currency.toUpperCase() })}
+            onChange={changeCurrency}
           />
           {order.currency !== 'USD' && (
             <OrderInput
               label={'USD per 1 ' + order.currency}
+              required
               type="number"
               min="0"
               step="any"

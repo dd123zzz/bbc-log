@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Fab } from './Fab.tsx';
 import './LargeTitle.css';
 
@@ -18,14 +18,28 @@ export function LargeTitle({
   action?: TitleAction;
 }) {
   const titleRef = useRef<HTMLHeadingElement>(null);
+  const fabRef = useRef<HTMLButtonElement>(null);
+  const compactRef = useRef<HTMLButtonElement>(null);
+  const focusTarget = useRef<boolean | null>(null);
   const [collapsed, setCollapsed] = useState(false);
+
+  useLayoutEffect(() => {
+    if (focusTarget.current === collapsed) {
+      (collapsed ? compactRef : fabRef).current?.focus({ preventScroll: true });
+      focusTarget.current = null;
+    }
+  }, [collapsed]);
 
   useEffect(() => {
     const el = titleRef.current;
     if (!el || typeof IntersectionObserver === 'undefined') return;
     const io = new IntersectionObserver(
       ([entry]) => {
-        if (entry) setCollapsed(!entry.isIntersecting && (entry.boundingClientRect?.top ?? -1) < 0);
+        if (!entry) return;
+        const next = !entry.isIntersecting && (entry.boundingClientRect?.top ?? -1) < 0;
+        const hiding = (next ? fabRef : compactRef).current;
+        if (hiding && document.activeElement === hiding) focusTarget.current = next;
+        setCollapsed(next);
       },
       { threshold: 0 },
     );
@@ -49,7 +63,9 @@ export function LargeTitle({
             type="button"
             className="large-title__action"
             aria-label={action.label}
-            disabled={!collapsed}
+            ref={compactRef}
+            inert={!collapsed}
+            aria-hidden={!collapsed || undefined}
             onClick={action.onClick}
           >
             {action.icon}
@@ -66,6 +82,7 @@ export function LargeTitle({
       </header>
       {action && (
         <Fab
+          ref={fabRef}
           collapsed={collapsed}
           aria-label={action.label}
           icon={action.icon}
