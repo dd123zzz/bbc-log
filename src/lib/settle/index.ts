@@ -1,19 +1,20 @@
 import type { WriteOp } from '../../data/repo.ts';
-import type { Cents } from '../../types.ts';
+import type { Cents, DateKey } from '../../types.ts';
+import { formatCents } from '../format/index.ts';
 import type { Order, Payment } from '../orders/types.ts';
 import { personShares } from '../splits/index.ts';
-import { arrayUnion } from '../writes/ops.ts';
+import { arrayRemove, arrayUnion } from '../writes/ops.ts';
 
-interface Transfer {
+export type Transfer = {
   from: string;
   to: string;
   amountCents: Cents;
-}
+};
 
-interface Balance {
+export type Balance = {
   person: string;
   amountCents: Cents;
-}
+};
 
 export function orderNets(order: Order): Record<string, Cents> {
   const nets = new Map(
@@ -84,4 +85,114 @@ export function recordPaymentOps(order: Order, payment: Payment): WriteOp[] {
       fields: { payments: arrayUnion(payment) },
     },
   ];
+}
+
+export function deletePaymentOps(
+  order: Order,
+  payment: Payment,
+  currentPayments: Payment[],
+): WriteOp[] {
+  if (!currentPayments.some(({ id }) => id === payment.id)) {
+    throw new RangeError('payment already deleted');
+  }
+  return [
+    { kind: 'update', path: 'orders/' + order.id, fields: { payments: arrayRemove(payment) } },
+  ];
+}
+
+export function orderPairDebts(order: Order): Transfer[] {
+  return settleUp(orderNets(order), order.participants);
+}
+
+export function pairCapacity(order: Order, from: string, to: string): Cents {
+  return (
+    orderPairDebts(order).find((debt) => debt.from === from && debt.to === to)?.amountCents ?? 0
+  );
+}
+
+export interface PairBalance extends Transfer {
+  orders: (Transfer & { orderId: string })[];
+}
+
+function oldestFirst(orders: Order[]): Order[] {
+  return orders.toSorted((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+}
+
+export function pairBalances(orders: Order[], peopleOrder: string[]): PairBalance[] {
+  const positions = new Map(peopleOrder.map((person, index) => [person, index]));
+  const position = (person: string) => positions.get(person) ?? peopleOrder.length;
+  const pairs = new Map<string, PairBalance>();
+  for (const order of oldestFirst(orders)) {
+    for (const debt of orderPairDebts(order)) {
+      let { from, to } = debt;
+      if (position(from) > position(to) || (position(from) === position(to) && from > to)) {
+        [from, to] = [to, from];
+      }
+      const key = JSON.stringify([from, to]);
+      const pair = pairs.get(key) ?? { from, to, amountCents: 0, orders: [] };
+      pair.orders.push({ orderId: order.id, ...debt });
+      pair.amountCents += from === debt.from ? debt.amountCents : -debt.amountCents;
+      pairs.set(key, pair);
+    }
+  }
+  return [...pairs.values()]
+    .map((pair) =>
+      pair.amountCents < 0
+        ? { ...pair, from: pair.to, to: pair.from, amountCents: -pair.amountCents }
+        : pair,
+    )
+    .sort(
+      (a, b) =>
+        b.amountCents - a.amountCents ||
+        position(a.from) - position(b.from) ||
+        position(a.to) - position(b.to),
+    );
+}
+
+export function settlePairOps(
+  orders: Order[],
+  input: { a: string; b: string; at: DateKey; newId: () => string; amountCents?: Cents },
+): WriteOp[] {
+  const { a, b, at, newId, amountCents } = input;
+  if (amountCents !== undefined && (!Number.isSafeInteger(amountCents) || amountCents <= 0)) {
+    throw new RangeError('Payment amount must be positive whole cents');
+  }
+  const debts = oldestFirst(orders).flatMap((order) => {
+    const debt = orderPairDebts(order).find(
+      ({ from, to }) => (from === a && to === b) || (from === b && to === a),
+    );
+    return debt ? [{ order, debt }] : [];
+  });
+  if (debts.length === 0) throw new RangeError('This pair has no open debts');
+
+  const { from, to } = debts[0].debt;
+  const total = debts.reduce((sum, { debt }) => sum + debt.amountCents, 0);
+  if (amountCents !== undefined) {
+    if (debts.some(({ debt }) => debt.from !== from)) {
+      throw new RangeError('Debts go both ways between these two; settle in full');
+    }
+    if (amountCents > total) {
+      throw new RangeError(
+        from + ' can pay ' + to + ' at most ' + formatCents(total) + ' across open orders',
+      );
+    }
+  }
+
+  let remaining = amountCents ?? total;
+  const ops: WriteOp[] = [];
+  for (const { order, debt } of debts) {
+    if (remaining === 0) break;
+    const cents = Math.min(remaining, debt.amountCents);
+    ops.push(
+      ...recordPaymentOps(order, {
+        id: newId(),
+        from: debt.from,
+        to: debt.to,
+        amountCents: cents,
+        at,
+      }),
+    );
+    remaining -= cents;
+  }
+  return ops;
 }
