@@ -3,21 +3,25 @@ import type { Person, Settings } from '../../types.ts';
 
 export function savePeopleOps(uid: string, people: Person[], selfId: string): WriteOp[] {
   const ids = new Set<string>();
-  for (const person of people) {
+  const normalizedPeople = people.map(({ email, ...person }) => {
     if (!person.name.trim()) throw new Error('Enter a name');
     if (ids.has(person.id)) throw new Error('Duplicate person ID');
     ids.add(person.id);
-    if (person.email !== undefined && !/^[^@\s]+@[^@\s.]+(?:\.[^@\s.]+)+$/.test(person.email)) {
+    if (email === undefined) return person;
+    const normalized = email.trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s.]+(?:\.[^@\s.]+)+$/.test(normalized)) {
       throw new Error('Enter a valid email address');
     }
-  }
+    return { ...person, email: normalized };
+  });
+  if (!ids.has(selfId)) throw new Error('Self must be one of the people');
 
   return [
     {
       kind: 'set',
       path: 'users/' + uid,
       merge: true,
-      data: { people, selfId, v: 1 },
+      data: { people: normalizedPeople, selfId, v: 1 },
     },
   ];
 }
