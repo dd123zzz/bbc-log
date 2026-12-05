@@ -46,3 +46,85 @@
 .order-payments {
   margin-top: 16px;
 }
+
+.order-fields {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-inline-size: 0;
+  gap: 12px;
+  margin: 0;
+  padding: 12px 0 16px;
+  border: 0;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.order-fields legend {
+  padding: 0;
+  font-weight: 600;
+}
+
+.order-fields button {
+  align-self: flex-start;
+}
+
+.order-people {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.order-person {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: var(--r-control);
+  background: var(--surface-2);
+}
+
+.order-person:has(:checked) {
+  background: var(--surface-3);
+}
+
+.order-person input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+
+.order-people-link {
+  align-self: flex-start;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.order-allocation th:first-child {
+  position: sticky;
+  left: 0;
+  min-width: 9rem;
+  max-width: 12rem;
+  z-index: 1;
+  background: var(--surface-1);
+  border-right: 1px solid var(--hairline);
+}
+
+.order-allocation .field__input {
+  width: 5.5rem;
+  padding: 0 8px;
+  text-align: end;
+}
+
+.order-save {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 16px;
+}
+
+.order-save button {
+  margin-inline-start: auto;
+}

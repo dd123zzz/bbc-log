@@ -186,3 +186,8 @@ textarea.field__input {
   flex-direction: column;
   gap: 14px;
 }
+
+.bag-row__price {
+  color: var(--text-2);
+  font-size: var(--fs-footnote);
+}
