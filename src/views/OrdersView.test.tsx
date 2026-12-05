@@ -71,7 +71,7 @@ it('lists newest orders first and opens the EUR order cost breakdown', async () 
       .getAllByRole('cell')
       .map((cell) => cell.textContent),
   ).toEqual(['$55.00', '$8.25', '$63.25']);
-  expect(screen.getByText('Payments: coming in Stage 4')).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Payments' })).toBeTruthy();
   expect(
     within(screen.getByRole('list', { name: 'My bags' }))
       .getByRole('link')

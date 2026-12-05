@@ -8,6 +8,8 @@ import { currentG } from '../lib/inventory/index.ts';
 import { orderNets } from '../lib/settle/index.ts';
 import { itemCost, personShares, validateOrder } from '../lib/splits/index.ts';
 import type { Order } from '../types.ts';
+import { BalanceTable } from './BalanceTable.tsx';
+import { OrderPayments } from './OrderPayments.tsx';
 import { OrderSharesTable } from './OrderSharesTable.tsx';
 import { bagLabel } from './sheets/helpers.ts';
 import './orders.css';
@@ -32,6 +34,7 @@ export default function OrderView() {
   const { data: order, loading, error } = useOrder(id);
   const { settings } = usePeople();
   const { bags } = useBags();
+  const names = new Map(settings.people.map(({ id, name }) => [id, name]));
   const linkedBags = bags.filter((bag) => bag.orderRef?.orderId === id);
   const calculated = order && calculateOrder(order);
 
@@ -122,7 +125,19 @@ export default function OrderView() {
               </Card>
             </>
           )}
-          <p className="hint order-payments">Payments: coming in Stage 4</p>
+          <OrderPayments
+            key={order.id}
+            order={order}
+            names={names}
+            editable={order.ownerUid === uid}
+          />
+          <h2 className="section-title">Order balances</h2>
+          <BalanceTable
+            label="Order balances"
+            ids={order.participants}
+            names={names}
+            nets={calculated.nets}
+          />
         </>
       )}
     </>

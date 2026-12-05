@@ -51,8 +51,30 @@
   z-index: 1;
 }
 
-.order-payments {
-  margin-top: 16px;
+[data-net='1'] {
+  color: var(--positive);
+}
+
+[data-net='-1'] {
+  color: var(--negative);
+}
+
+.payment-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 20px 4px 8px;
+}
+
+.payment-heading .section-title {
+  margin: 0;
+}
+
+.payment-form {
+  display: grid;
+  gap: 12px;
 }
 
 .order-fields {
