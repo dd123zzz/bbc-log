@@ -1,0 +1,211 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import App from '../App.tsx';
+import { AuthProvider } from '../auth/AuthProvider.tsx';
+import { RepoProvider } from '../data/RepoProvider.tsx';
+import { createMemoryRepo } from '../data/memoryRepo.ts';
+import type { Repo } from '../data/repo.ts';
+import { equalAlloc, saveOrderOps } from '../lib/splits/index.ts';
+import { savePeopleOps } from '../lib/writes/settings.ts';
+import type { Bag, Order, OrderItem, Person } from '../types.ts';
+
+afterEach(cleanup);
+
+const people: Person[] = [
+  { id: 'A', name: 'A', initials: 'AA', email: 'owner@example.com' },
+  { id: 'B', name: 'B', initials: 'BB', email: 'b@example.com' },
+  { id: 'C', name: 'C', initials: 'CC' },
+  { id: 'D', name: 'D', initials: 'DD', email: 'd@example.com' },
+];
+
+async function seeded() {
+  const repo = createMemoryRepo({ storage: null });
+  await repo.commit(savePeopleOps('demo', people, 'A'));
+  return repo;
+}
+
+function renderAt(repo: Repo, path: string) {
+  window.history.replaceState(null, '', '#' + path);
+  render(
+    <AuthProvider demo>
+      <RepoProvider repo={repo}>
+        <App />
+      </RepoProvider>
+    </AuthProvider>,
+  );
+}
+
+function enter(label: string, value: string, scope: HTMLElement = document.body) {
+  fireEvent.change(within(scope).getByLabelText(label), { target: { value } });
+}
+
+function addItem(index: number, name: string, grams: string, price: string) {
+  fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
+  const item = screen.getByRole('group', { name: 'Item ' + index });
+  enter('Roaster', 'Test Roaster', item);
+  enter('Name', name, item);
+  enter('Grams per bag', grams, item);
+  enter('Quantity', '1', item);
+  enter('Unit price', price, item);
+}
+
+function expectShares() {
+  const table = screen.getByRole('table', { name: 'Per-person shares' });
+  for (const [name, total] of [
+    ['A', '$23.68'],
+    ['B', '$23.67'],
+    ['C', '$23.65'],
+    ['D', '$11.00'],
+    ['Order total', '$82.00'],
+  ]) {
+    const row = within(table).getByRole('rowheader', { name }).closest('tr')!;
+    expect(within(row).getAllByRole('cell').at(-1)?.textContent).toBe(total);
+  }
+}
+
+it('creates Order 1 through the editor in one batch and shows the proven shares and Shelf bags', async () => {
+  const repo = await seeded();
+  const commit = vi.spyOn(repo, 'commit');
+  renderAt(repo, '/orders');
+  fireEvent.click(await screen.findByRole('button', { name: 'New order' }));
+  await screen.findByLabelText('Title');
+  enter('Title', 'Coffee order');
+  enter('Date', '2026-12-04');
+
+  const me = screen.getByRole<HTMLInputElement>('checkbox', { name: 'A (Me)' });
+  expect(me.checked && me.disabled).toBe(true);
+  addItem(1, 'Coffee X', '100', '40');
+  for (const person of ['B', 'C', 'D']) {
+    fireEvent.click(screen.getByRole('checkbox', { name: person }));
+  }
+  expect(screen.getByLabelText<HTMLInputElement>('Coffee X allocation for A').value).toBe('25');
+  addItem(2, 'Coffee Y', '200', '30');
+  enter('Coffee Y allocation for D', '0');
+  expect(screen.getByText('200.0 of 200.0 g allocated')).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Add extra' }));
+  enter('Label', 'Shipping');
+  enter('USD amount', '12');
+  expectShares();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await screen.findByRole('heading', { name: 'Coffee order' });
+  expect(commit).toHaveBeenCalledTimes(1);
+  expect(commit.mock.calls[0][0]).toHaveLength(3);
+  const [order] = Object.values(await repo.getCollection<Order>('orders'));
+  expect(order.viewerEmails).toEqual(['b@example.com', 'd@example.com']);
+  expectShares();
+
+  fireEvent.click(screen.getByRole('link', { name: 'Shelf' }));
+  const shelf = await screen.findByRole('list', { name: 'Active bags' });
+  for (const [name, grams, price] of [
+    ['Coffee X', '25.0 g', '$0.440/g'],
+    ['Coffee Y', '66.7 g', '$0.190/g'],
+  ]) {
+    const row = within(shelf).getByRole('link', { name: new RegExp(name) });
+    expect(within(row).getByText(grams)).toBeTruthy();
+    expect(within(row).getByText(price)).toBeTruthy();
+  }
+  const bags = Object.values(await repo.getCollection<Bag>('users/demo/bags'));
+  expect(bags.map(({ grams, costCents }) => [grams, costCents])).toEqual([
+    [25, 1100],
+    [66.7, 1268],
+  ]);
+});
+
+it('preserves 10 g left after a title edit and blocks an allocation below usage', async () => {
+  const repo = await seeded();
+  const item: OrderItem = {
+    id: 'X',
+    roaster: 'Test Roaster',
+    name: 'Coffee X',
+    bagGrams: 25,
+    qty: 1,
+    unitPrice: 11,
+  };
+  const order: Order = {
+    id: 'order-1',
+    title: 'Coffee order',
+    ownerUid: 'demo',
+    viewerEmails: [],
+    currency: 'USD',
+    date: '2026-12-04',
+    fxRate: 1,
+    tariffPct: 0,
+    items: [item],
+    extras: [],
+    participants: ['A'],
+    alloc: { X: equalAlloc(item, ['A']) },
+    payments: [],
+    v: 1,
+  };
+  await repo.commit(
+    saveOrderOps('demo', order, 'A', { newBagId: () => 'bag-x', existingBags: [] }),
+  );
+  const commit = vi.spyOn(repo, 'commit');
+  renderAt(repo, '/orders/order-1');
+
+  const bags = await screen.findByRole('list', { name: 'My bags' });
+  fireEvent.click(within(bags).getByRole('link'));
+  await screen.findByRole('heading', { name: 'Test Roaster Coffee X' });
+  fireEvent.click(screen.getByRole('button', { name: 'Log brew' }));
+  enter('Grams', '15');
+  fireEvent.click(screen.getByRole('button', { name: 'Save brew' }));
+  await screen.findByText('Brew 15.0 g from shelf');
+
+  fireEvent.click(within(screen.getByRole('navigation')).getByRole('link', { name: 'Orders' }));
+  const orders = await screen.findByRole('list', { name: 'Orders' });
+  fireEvent.click(within(orders).getByRole('link', { name: /Coffee order/ }));
+  fireEvent.click(await screen.findByRole('link', { name: 'Edit' }));
+  await screen.findByLabelText('Title');
+  enter('Title', 'Renamed coffee order');
+  const beforeSave = commit.mock.calls.length;
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+  await screen.findByRole('heading', { name: 'Renamed coffee order' });
+  expect(commit.mock.calls.length).toBe(beforeSave + 1);
+  expect(within(screen.getByRole('list', { name: 'My bags' })).getByText('10.0 g')).toBeTruthy();
+  expect((await repo.getCollection<Bag>('users/demo/bags'))['bag-x'].consumedG).toBe(15);
+
+  fireEvent.click(screen.getByRole('link', { name: 'Edit' }));
+  await screen.findByLabelText('Coffee X allocation for A');
+  enter('Coffee X allocation for A', '10');
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  expect((await screen.findByRole('alert')).textContent).toMatch(/already had more coffee used/i);
+  expect(commit.mock.calls.length).toBe(beforeSave + 1);
+});
+
+it('shows an alert and disables Save for a priced item with no allocated grams', async () => {
+  const repo = await seeded();
+  renderAt(repo, '/orders/new');
+  await screen.findByLabelText('Title');
+  enter('Title', 'Coffee order');
+  addItem(1, 'Coffee X', '100', '40');
+  enter('Coffee X allocation for A', '0');
+  expect(screen.getByRole('alert').textContent).toBe('Coffee X needs allocated grams');
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(true);
+});
+
+it('edits the foreign currency rate and saves the exact EUR breakdown', async () => {
+  const repo = await seeded();
+  renderAt(repo, '/orders/new');
+  await screen.findByLabelText('Title');
+  expect(screen.getByLabelText<HTMLInputElement>('Currency').value).toBe('USD');
+  expect(screen.queryByLabelText(/USD per 1/)).toBeNull();
+  enter('Title', 'EUR order');
+  enter('Currency', 'EUR');
+  enter('USD per 1 EUR', '1.10');
+  enter('Tariff %', '15');
+  addItem(1, 'Coffee', '100', '50');
+  await waitFor(() =>
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(false),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  const costs = await screen.findByRole('table', { name: 'Item costs' });
+  expect(
+    within(costs)
+      .getAllByRole('cell')
+      .map((cell) => cell.textContent),
+  ).toEqual(['$55.00', '$8.25', '$63.25']);
+});

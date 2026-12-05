@@ -166,3 +166,23 @@ export function deleteEntry(
     { kind: 'update', path: bagPath(ctx.uid, bag.id), fields },
   ];
 }
+
+export function editBag(
+  ctx: UsageCtx,
+  bag: Bag,
+  { roastDate, note }: { roastDate?: DateKey | null; note?: string },
+): WriteOp[] {
+  const fields: Record<string, unknown> = {};
+  if (roastDate !== undefined) {
+    if (
+      roastDate !== null &&
+      (!/^\d{4}-\d{2}-\d{2}$/.test(roastDate) ||
+        new Date(roastDate + 'T00:00:00Z').toJSON()?.slice(0, 10) !== roastDate)
+    ) {
+      throw new UsageError('Enter a valid roast date in YYYY-MM-DD format');
+    }
+    fields.roastDate = roastDate;
+  }
+  if (note !== undefined) fields.note = note;
+  return [{ kind: 'update', path: bagPath(ctx.uid, bag.id), fields }];
+}

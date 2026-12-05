@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Card, Fab, LargeTitle, ListGroup } from '../components/index.ts';
+import { Card, LargeTitle, ListGroup } from '../components/index.ts';
+import { PlusIcon } from '../components/icons.tsx';
 import { useBags } from '../hooks/useBags.ts';
 import { useToday } from '../hooks/useToday.ts';
 import { groupBags } from '../lib/shelf/index.ts';
@@ -17,7 +18,10 @@ export default function ShelfView() {
 
   return (
     <>
-      <LargeTitle title="Shelf" />
+      <LargeTitle
+        title="Shelf"
+        action={{ label: 'Log brew', icon: <PlusIcon />, onClick: () => setLogging(true) }}
+      />
       {error && (
         <p role="alert" className="banner">
           {error}
@@ -57,7 +61,6 @@ export default function ShelfView() {
         </section>
       )}
       <div className="fab-clearance" aria-hidden="true" />
-      <Fab aria-label="Log brew" onClick={() => setLogging(true)} />
       {logging && (
         <LogBrewSheet bags={active} onClose={() => setLogging(false)} onAsyncError={setError} />
       )}

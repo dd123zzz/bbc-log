@@ -149,3 +149,20 @@ describe('settle', () => {
     }
   });
 });
+
+describe('payment validation', () => {
+  it.each([
+    ['a payment to the sender', { to: 'C' }],
+    ['fractional cents', { amountCents: 15.5 }],
+    ['zero cents', { amountCents: 0 }],
+    ['negative cents', { amountCents: -1 }],
+    ['an unknown sender', { from: 'E' }],
+    ['an unknown recipient', { to: 'E' }],
+  ])('rejects %s', (_label, fields) => {
+    expect(() => recordPaymentOps(twoPayers, { ...repayment, ...fields })).toThrow(RangeError);
+  });
+
+  it('accepts the seller as recipient', () => {
+    expect(recordPaymentOps(twoPayers, { ...repayment, to: 'seller' })).toHaveLength(1);
+  });
+});

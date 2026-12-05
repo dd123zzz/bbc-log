@@ -33,6 +33,12 @@ function checkPeople(people: number): void {
 
 export function planCoffee(coffee: PlanCoffee, people: number) {
   checkPeople(people);
+  if (!Number.isFinite(coffee.desiredPerPersonG) || coffee.desiredPerPersonG < 0) {
+    throw new RangeError('Desired grams per person must be finite and nonnegative');
+  }
+  if (!Number.isSafeInteger(coffee.bagPriceCents) || coffee.bagPriceCents < 0) {
+    throw new RangeError('Bag price must be nonnegative whole cents');
+  }
   // Integer tenths keep exact bag multiples from rounding up to another bag.
   const desiredTenths = Math.round(coffee.desiredPerPersonG * 10);
   const bagTenths = Math.round(coffee.bagGrams * 10);
@@ -71,6 +77,9 @@ export function planTotals({ coffees, people }: Plan) {
 
 export function planToOrder({ coffees, people }: Plan, opts: PlanOrderOptions): Order {
   checkPeople(people);
+  if (opts.participants.length !== people) {
+    throw new RangeError('Participant count must match planned people');
+  }
   const items: OrderItem[] = [];
   for (const coffee of coffees) {
     const { bags } = planCoffee(coffee, people);

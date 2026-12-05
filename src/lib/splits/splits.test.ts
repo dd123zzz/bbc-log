@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import type { Bag } from '../../types.ts';
 import type { Order, OrderItem } from '../orders/types.ts';
 import { applyOps } from '../writes/apply.ts';
+import { logBrew } from '../writes/usage.ts';
 import {
   equalAlloc,
   itemCost,
@@ -145,9 +147,9 @@ describe('splits', () => {
     for (const allocation of invalidAllocations) {
       const invalid = { ...order1, alloc: { ...order1.alloc, X: allocation } };
       expect(() => validateOrder(invalid)).toThrow(SplitError);
-      expect(() => saveOrderOps('u', invalid, 'A', { newBagId: () => 'never' })).toThrow(
-        SplitError,
-      );
+      expect(() =>
+        saveOrderOps('u', invalid, 'A', { newBagId: () => 'never', existingBags: [] }),
+      ).toThrow(SplitError);
     }
     expect(() => validateOrder({ ...order1, fxRate: -1 })).toThrow(SplitError);
     expect(() => validateOrder({ ...order1, tariffPct: Infinity })).toThrow(SplitError);
@@ -195,7 +197,7 @@ describe('splits', () => {
       },
     ]);
     expect(bags.reduce((sum, bag) => sum + bag.costCents, 0)).toBe(2368);
-    const ops = saveOrderOps('u', order1, 'A', opts);
+    const ops = saveOrderOps('u', order1, 'A', { ...opts, existingBags: [] });
     expect(ops).toEqual([
       { kind: 'set', path: 'orders/order-1', data: order1 },
       { kind: 'set', path: 'users/u/bags/bag-X', data: bags[0], merge: true },
@@ -260,5 +262,151 @@ describe('splits', () => {
         );
       }
     }
+  });
+});
+
+describe('order validation', () => {
+  function withItem(overrides: Partial<OrderItem>): Order {
+    return { ...order1, items: [{ ...x, ...overrides }, y] };
+  }
+
+  it.each([
+    [
+      'a priced item with no allocated grams',
+      { ...order1, alloc: { Y: order1.alloc.Y } },
+      /needs allocated grams/,
+    ],
+    [
+      'positive extras with no allocated grams',
+      { ...order1, items: [], alloc: {} },
+      /Extras need allocated grams/,
+    ],
+    [
+      'fractional extra cents',
+      { ...order1, extras: [{ ...order1.extras[0], amountCents: 1.5 }] },
+      /whole cents/,
+    ],
+    [
+      'negative extra cents',
+      { ...order1, extras: [{ ...order1.extras[0], amountCents: -1 }] },
+      /whole cents/,
+    ],
+    ['a fractional cent in the unit price', withItem({ unitPrice: 1.001 }), /whole cents/],
+    ['negative unit price', withItem({ unitPrice: -1 }), /whole cents/],
+    [
+      'fractional payment cents',
+      {
+        ...order1,
+        payments: [{ id: 'p', from: 'A', to: 'seller', amountCents: 1.5, at: order1.date }],
+      },
+      /whole cents/,
+    ],
+    [
+      'negative payment cents',
+      {
+        ...order1,
+        payments: [{ id: 'p', from: 'A', to: 'seller', amountCents: -1, at: order1.date }],
+      },
+      /whole cents/,
+    ],
+    ['fractional quantity', withItem({ qty: 1.5 }), /Quantity/],
+    ['zero quantity', withItem({ qty: 0 }), /Quantity/],
+    ['zero bag grams', withItem({ bagGrams: 0 }), /Bag grams/],
+    ['negative bag grams', withItem({ bagGrams: -1 }), /Bag grams/],
+    [
+      'duplicate participants',
+      { ...order1, participants: [...people, 'A'] },
+      /Duplicate participant/,
+    ],
+    [
+      'an unknown allocation item',
+      { ...order1, alloc: { ...order1.alloc, unknown: {} } },
+      /unknown item/,
+    ],
+    ['zero exchange rate', { ...order1, fxRate: 0 }, /Exchange rate/],
+    ['negative exchange rate', { ...order1, fxRate: -1 }, /Exchange rate/],
+    ['non-finite exchange rate', { ...order1, fxRate: Infinity }, /Exchange rate/],
+    ['negative tariff', { ...order1, tariffPct: -1 }, /Tariff/],
+  ] satisfies [string, Order, RegExp][])('rejects %s', (_label, order, message) => {
+    expect(() => validateOrder(order)).toThrow(message);
+  });
+});
+
+describe('saving an existing order', () => {
+  const newBagId = (id: string) => 'bag-' + id;
+  const nowIso = '2026-12-04T12:00:00Z';
+  const xPath = 'users/u/bags/bag-X';
+  const yPath = 'users/u/bags/bag-Y';
+
+  function withBrew() {
+    const original = applyOps(
+      new Map(),
+      saveOrderOps('u', order1, 'A', { newBagId, existingBags: [] }),
+      nowIso,
+    );
+    const ctx = { uid: 'u', today: order1.date, nowIso, newId: () => 'brew' };
+    const brewed = applyOps(
+      original,
+      logBrew(ctx, original.get(xPath) as unknown as Bag, { grams: 15 }),
+      nowIso,
+    );
+    const existingBags = [brewed.get(xPath), brewed.get(yPath)] as unknown as Bag[];
+    return { brewed, existingBags };
+  }
+
+  it('updates only order-derived fields and preserves a 15 g brew', () => {
+    const { brewed, existingBags } = withBrew();
+    const ops = saveOrderOps('u', order1, 'A', { newBagId, existingBags });
+    expect(ops[1]).toEqual({
+      kind: 'update',
+      path: xPath,
+      fields: {
+        grams: 25,
+        costCents: 1100,
+        orderRef: { orderId: 'order-1', itemId: 'X' },
+        name: x.name,
+        roaster: x.roaster,
+      },
+    });
+    expect(applyOps(brewed, ops, nowIso).get(xPath)).toMatchObject({
+      consumedG: 15,
+      lastDoseG: 15,
+    });
+  });
+
+  it('rejects lowering Coffee X to 10 g after using 15 g', () => {
+    const { existingBags } = withBrew();
+    const order = {
+      ...order1,
+      alloc: { ...order1.alloc, X: overrideAlloc(x, people, order1.alloc.X, 'A', 10) },
+    };
+    expect(() => saveOrderOps('u', order, 'A', { newBagId, existingBags })).toThrow(SplitError);
+  });
+
+  it('deletes the untouched Coffee Y bag when A no longer holds coffee', () => {
+    const { brewed, existingBags } = withBrew();
+    const order = { ...order1, alloc: { ...order1.alloc, Y: equalAlloc(y, ['B', 'C']) } };
+    const ops = saveOrderOps('u', order, 'A', { newBagId, existingBags });
+    expect(ops).toContainEqual({ kind: 'delete', path: yPath });
+    expect(applyOps(brewed, ops, nowIso).has(yPath)).toBe(false);
+  });
+
+  it('counts frozen portions against capacity and blocks deleting an in-use bag', () => {
+    const { existingBags } = withBrew();
+    const [brewed] = existingBags;
+    brewed.portions = { p1: { grams: 8, consumedG: 2, frozenOn: order1.date } };
+    const order = {
+      ...order1,
+      alloc: { ...order1.alloc, X: overrideAlloc(x, people, order1.alloc.X, 'A', 22) },
+    };
+    expect(() => saveOrderOps('u', order, 'A', { newBagId, existingBags })).toThrow(SplitError);
+    expect(() =>
+      saveOrderOps(
+        'u',
+        { ...order1, alloc: { ...order1.alloc, X: equalAlloc(x, ['B', 'C', 'D']) } },
+        'A',
+        { newBagId, existingBags },
+      ),
+    ).toThrow('bag already in use');
   });
 });

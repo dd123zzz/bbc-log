@@ -8,11 +8,11 @@ export function useUid(): string {
   return useAuth().user?.uid ?? 'demo';
 }
 
-export function useBags(): { bags: Bag[]; loading: boolean } {
+export function useBags(): { bags: Bag[]; loading: boolean; error: Error | null } {
   const uid = useUid();
-  const { data, loading } = useCollection<Bag>(bagsPath(uid));
+  const { data, loading, error } = useCollection<Bag>(bagsPath(uid));
   const bags = useMemo(() => Object.values(data), [data]);
-  return { bags, loading };
+  return { bags, loading, error };
 }
 
 export function useLogs(): { months: Record<string, MonthLog>; loading: boolean } {

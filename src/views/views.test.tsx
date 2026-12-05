@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from '../auth/AuthProvider.tsx';
@@ -8,7 +8,7 @@ import { createMemoryRepo } from '../data/memoryRepo.ts';
 import type { Repo } from '../data/repo.ts';
 import { dateKeyInZone } from '../lib/shelf/index.ts';
 import { bagPath } from '../lib/writes/paths.ts';
-import type { Bag } from '../types.ts';
+import type { Bag, Order } from '../types.ts';
 import BagView from './BagView.tsx';
 import FreezerView from './FreezerView.tsx';
 import ImportView from './ImportView.tsx';
@@ -204,4 +204,53 @@ describe('Brew sheet extras', () => {
       expect((await repo.getCollection<Bag>('users/demo/bags')).Alpha.consumedG).toBe(0),
     );
   });
+});
+
+it('edits an order bag in one update and links to the current order title', async () => {
+  const repo = await seeded(
+    bag('Alpha', {
+      roastDate: null,
+      distributor: 'Old title',
+      orderRef: { orderId: 'order-1', itemId: 'X' },
+    }),
+  );
+  const order: Order = {
+    id: 'order-1',
+    ownerUid: 'demo',
+    viewerEmails: [],
+    title: 'Current title',
+    date: '2026-12-04',
+    currency: 'USD',
+    fxRate: 1,
+    tariffPct: 0,
+    items: [],
+    extras: [],
+    participants: ['A'],
+    alloc: {},
+    payments: [],
+    v: 1,
+  };
+  await repo.commit([{ kind: 'set', path: 'orders/order-1', data: { ...order } }]);
+  const commit = vi.spyOn(repo, 'commit');
+  renderAt(repo, '/bag/Alpha');
+  const link = await screen.findByRole('link', { name: 'From order: Current title' });
+  expect(link.getAttribute('href')).toBe('/orders/order-1');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  const sheet = screen.getByRole('dialog', { name: 'Edit bag' });
+  fireEvent.change(within(sheet).getByLabelText('Roast date'), { target: { value: '2026-11-30' } });
+  fireEvent.change(within(sheet).getByLabelText('Note'), { target: { value: 'Use for espresso' } });
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Save bag' }));
+
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(commit).toHaveBeenCalledExactlyOnceWith([
+    {
+      kind: 'update',
+      path: 'users/demo/bags/Alpha',
+      fields: { roastDate: '2026-11-30', note: 'Use for espresso' },
+    },
+  ]);
+  expect(screen.getByText('2026-11-30')).toBeTruthy();
+  expect(screen.getByText('Use for espresso')).toBeTruthy();
+  expect(await repo.getCollection('users/demo/logs')).toEqual({});
 });

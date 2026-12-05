@@ -180,3 +180,25 @@ textarea.field__input {
   height: 24px;
   flex: none;
 }
+
+.sheet-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.bag-row__price {
+  color: var(--text-2);
+  font-size: var(--fs-footnote);
+}
+
+.bag-summary__order {
+  align-self: flex-start;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.bag-summary__note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

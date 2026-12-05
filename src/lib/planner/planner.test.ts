@@ -124,3 +124,26 @@ describe('planner', () => {
     }
   });
 });
+
+describe('invalid plans', () => {
+  it.each([
+    ['negative desired grams', { desiredPerPersonG: -0.01 }],
+    ['negative price', { bagPriceCents: -1 }],
+    ['fractional cents', { bagPriceCents: 1.5 }],
+  ])('rejects %s', (_label, fields) => {
+    expect(() => planCoffee({ ...p, ...fields }, plan.people)).toThrow(RangeError);
+  });
+
+  it('rejects a participant count that differs from the plan', () => {
+    expect(() =>
+      planToOrder(plan, {
+        id: 'planned',
+        title: 'Planned order',
+        date: '2026-12-04',
+        ownerUid: 'u',
+        participants: ['A'],
+        newItemId: (id) => id,
+      }),
+    ).toThrow(/Participant count/);
+  });
+});

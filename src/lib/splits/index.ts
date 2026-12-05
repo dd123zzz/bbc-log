@@ -1,7 +1,6 @@
 import type { WriteOp } from '../../data/repo.ts';
-import type { Bag, Cents, Grams } from '../../types.ts';
+import type { Bag, Cents, Grams, Order, OrderItem } from '../../types.ts';
 import { monthKeyOf } from '../dates/index.ts';
-import type { Order, OrderItem } from '../orders/types.ts';
 import { bagPath } from '../writes/paths.ts';
 import { largestRemainder } from './largestRemainder.ts';
 
@@ -22,6 +21,10 @@ interface PersonShare {
 
 interface BagOptions {
   newBagId: (itemId: string) => string;
+}
+
+interface SaveOrderOptions extends BagOptions {
+  existingBags: Bag[];
 }
 
 const tenths = (grams: Grams): number => Math.round(grams * 10);
@@ -74,32 +77,67 @@ function checkAmount(amount: number, label: string): void {
   }
 }
 
+function checkCents(amount: number, label: string): void {
+  if (!Number.isSafeInteger(amount) || amount < 0) {
+    throw new SplitError(label + ' must be nonnegative whole cents');
+  }
+}
+
 export function validateOrder(order: Order): void {
-  checkAmount(order.fxRate, 'Exchange rate');
+  if (!Number.isFinite(order.fxRate) || order.fxRate <= 0) {
+    throw new SplitError('Exchange rate must be finite and greater than 0');
+  }
   checkAmount(order.tariffPct, 'Tariff');
-  const capacity = new Map<string, number>();
+  const people = new Set(order.participants);
+  if (people.size !== order.participants.length) throw new SplitError('Duplicate participant');
+
+  const items = new Map(order.items.map((item) => [item.id, item]));
+  for (const id of Object.keys(order.alloc)) {
+    if (!items.has(id)) throw new SplitError('Allocation for unknown item ' + id);
+  }
+
+  let totalAllocated = 0;
   for (const item of order.items) {
     checkAmount(item.bagGrams, 'Bag grams');
-    checkAmount(item.qty, 'Quantity');
-    checkAmount(item.unitPrice, 'Unit price');
-    capacity.set(item.id, itemTenths(item));
-  }
-  for (const extra of order.extras) checkAmount(extra.amountCents, 'Extra amount');
-  for (const payment of order.payments) checkAmount(payment.amountCents, 'Payment amount');
+    if (item.bagGrams === 0) throw new SplitError('Bag grams must be greater than 0');
+    if (!Number.isSafeInteger(item.qty) || item.qty < 1) {
+      throw new SplitError('Quantity must be a whole number of at least 1');
+    }
+    const unitCents = Math.round(item.unitPrice * 100);
+    checkCents(unitCents, 'Unit price');
+    if (unitCents / 100 !== item.unitPrice) {
+      throw new SplitError('Unit price must be nonnegative whole cents');
+    }
+    checkCents(itemCost(order, item).totalCents, 'Landed item cost');
 
-  const people = new Set(order.participants);
-  for (const [itemId, allocation] of Object.entries(order.alloc)) {
+    const available = itemTenths(item);
+    if (!Number.isSafeInteger(available)) throw new SplitError('Bag weight is too large');
+    const allocation = Object.hasOwn(order.alloc, item.id) ? order.alloc[item.id] : {};
     let allocated = 0;
     for (const [person, grams] of Object.entries(allocation)) {
-      if (!people.has(person)) throw new SplitError(`Unknown participant ${person}`);
+      if (!people.has(person)) throw new SplitError('Unknown participant ' + person);
       checkAmount(grams, 'Allocated grams');
       allocated += tenths(grams);
     }
-    const available = capacity.get(itemId);
-    if (available !== undefined && allocated > available) {
-      throw new SplitError(`Allocation exceeds what item ${itemId} holds`);
+    if (allocated > available) {
+      throw new SplitError('Allocation exceeds what item ' + item.id + ' holds');
+    }
+    if (allocated === 0 && unitCents > 0) {
+      throw new SplitError((item.name || 'A priced item') + ' needs allocated grams');
+    }
+    totalAllocated += allocated;
+  }
+  for (const extra of order.extras) {
+    checkCents(extra.amountCents, 'Extra amount');
+    if (extra.amountCents > 0 && totalAllocated === 0) {
+      throw new SplitError('Extras need allocated grams');
     }
   }
+  checkCents(
+    order.extras.reduce((sum, extra) => sum + extra.amountCents, 0),
+    'Total extras',
+  );
+  for (const payment of order.payments) checkCents(payment.amountCents, 'Payment amount');
 }
 
 function splitCents(cents: Cents, weights: number[]): Cents[] {
@@ -146,7 +184,11 @@ export function personShares(order: Order): Record<string, PersonShare> {
   return shares;
 }
 
-export function myBags(order: Order, meId: string, opts: BagOptions): Bag[] {
+export function myBags(
+  order: Order,
+  meId: string,
+  opts: BagOptions,
+): (Bag & Required<Pick<Bag, 'orderRef'>>)[] {
   if (!order.participants.includes(meId)) return [];
   const share = personShares(order)[meId];
   const items = order.items.filter((item) => Object.hasOwn(share.items, item.id));
@@ -174,15 +216,45 @@ export function myBags(order: Order, meId: string, opts: BagOptions): Bag[] {
   });
 }
 
-export function saveOrderOps(uid: string, order: Order, meId: string, opts: BagOptions): WriteOp[] {
+export function saveOrderOps(
+  uid: string,
+  order: Order,
+  meId: string,
+  opts: SaveOrderOptions,
+): WriteOp[] {
   validateOrder(order);
-  return [
-    { kind: 'set', path: `orders/${order.id}`, data: { ...order } },
-    ...myBags(order, meId, opts).map((bag): WriteOp => ({
-      kind: 'set',
-      path: bagPath(uid, bag.id),
-      data: { ...bag },
-      merge: true,
-    })),
-  ];
+  const existing = new Map(
+    opts.existingBags.flatMap((bag) =>
+      bag.orderRef?.orderId === order.id ? [[bag.orderRef.itemId, bag] as const] : [],
+    ),
+  );
+  const ops: WriteOp[] = [{ kind: 'set', path: 'orders/' + order.id, data: { ...order } }];
+  const bags = myBags(order, meId, {
+    newBagId: (itemId) => existing.get(itemId)?.id ?? opts.newBagId(itemId),
+  });
+  for (const bag of bags) {
+    const { id, grams, costCents, orderRef, name, roaster } = bag;
+    const path = bagPath(uid, id);
+    const previous = existing.get(orderRef.itemId);
+    if (!previous) {
+      ops.push({ kind: 'set', path, data: { ...bag }, merge: true });
+      continue;
+    }
+    const reserved = Object.values(previous.portions).reduce(
+      (sum, portion) => sum + portion.grams,
+      previous.consumedG,
+    );
+    if (tenths(grams) < tenths(reserved)) {
+      throw new SplitError(name + ' has already had more coffee used or frozen');
+    }
+    ops.push({ kind: 'update', path, fields: { grams, costCents, orderRef, name, roaster } });
+    existing.delete(orderRef.itemId);
+  }
+  for (const bag of existing.values()) {
+    if (bag.consumedG !== 0 || Object.keys(bag.portions).length > 0) {
+      throw new SplitError('bag already in use');
+    }
+    ops.push({ kind: 'delete', path: bagPath(uid, bag.id) });
+  }
+  return ops;
 }

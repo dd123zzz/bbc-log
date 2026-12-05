@@ -1,0 +1,40 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useDoc, useRepo } from '../data/RepoProvider.tsx';
+import { ensureSelf, savePeopleOps } from '../lib/writes/settings.ts';
+import { DEFAULT_SETTINGS, type Settings } from '../types.ts';
+import { useUid } from './useBags.ts';
+import { makeUsageCtx } from './useUsage.ts';
+
+export function usePeople() {
+  const uid = useUid();
+  const { data, loading, error } = useDoc<Settings>('users/' + uid);
+  const settings = useMemo(() => ({ ...DEFAULT_SETTINGS, ...data }), [data]);
+  return { settings, loading, error };
+}
+
+export function usePeopleSetup() {
+  const uid = useUid();
+  const repo = useRepo();
+  const { settings, loading, error } = usePeople();
+  const attempted = useRef<Settings | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (loading || error || settings.selfId || attempted.current === settings) return;
+    attempted.current = settings;
+    void Promise.resolve()
+      .then(() => {
+        const ready = ensureSelf(settings, makeUsageCtx(uid).newId);
+        return repo.commit(savePeopleOps(uid, ready.people, ready.selfId));
+      })
+      .catch((cause: unknown) => {
+        setFailure(cause instanceof Error ? cause.message : 'Could not set up People');
+      });
+  }, [uid, repo, settings, loading, error]);
+
+  return {
+    settings,
+    loading: loading || (!settings.selfId && !error && !failure),
+    error: error?.message ?? failure,
+  };
+}
