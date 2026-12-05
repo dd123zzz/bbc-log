@@ -170,3 +170,22 @@ describe('importInventoryCsv', () => {
     expect(r.warnings[0].message).toContain('pur. month');
   });
 });
+
+describe('TSV paste', () => {
+  it('gives the same bags as the CSV equivalent', () => {
+    const lines = [
+      '1,Sey,"eth, x",direct,11/20,100,40,60,$12.50,nov,note,$0.125,14',
+      '2,Onyx,geisha,direct,11/25,200,0,200,$30.00,nov,,$0.15,9',
+    ];
+    const tsv = [
+      'junk\t\t\t',
+      HEADER.replaceAll(',', '\t'),
+      '1\tSey\teth, x\tdirect\t11/20\t100\t40\t60\t$12.50\tnov\tnote\t$0.125\t14',
+      '2\tOnyx\tgeisha\tdirect\t11/25\t200\t0\t200\t$30.00\tnov\t\t$0.15\t9',
+    ].join('\n');
+    const a = importInventoryCsv(csv(...lines), opts);
+    const b = importInventoryCsv(tsv, opts);
+    expect(b.bags).toHaveLength(2);
+    expect(b.bags).toEqual(a.bags);
+  });
+});

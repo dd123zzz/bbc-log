@@ -42,3 +42,8 @@ export function isActive(bag: Bag): boolean {
   if (shelfG(bag) > 0) return true;
   return Object.values(bag.portions).some((p) => r1(p.grams - p.consumedG) > 0);
 }
+
+/** Portions that still hold coffee, as [id, portion] pairs. */
+export function activePortions(bag: Bag): [string, Portion][] {
+  return Object.entries(bag.portions).filter(([, p]) => r1(p.grams - p.consumedG) > 0);
+}

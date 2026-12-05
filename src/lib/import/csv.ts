@@ -43,3 +43,18 @@ export function parseCsv(text: string): string[][] {
   }
   return rows;
 }
+
+/** Parses pasted sheet text: TSV (Google Sheets copy) or CSV, auto-detected. TSV is a plain tab split with no quoting. */
+export function parseDelimited(text: string): string[][] {
+  const lines = text.split(/\r\n|\r|\n/);
+  const header = lines.find((l) => /^id[\t,]/i.test(l.trim()));
+  let tsv: boolean;
+  if (header !== undefined) tsv = /^id\t/i.test(header.trim());
+  else {
+    const first = lines.filter((l) => l.trim() !== '').slice(0, 5);
+    const count = (c: string): number => first.reduce((n, l) => n + l.split(c).length - 1, 0);
+    tsv = count('\t') > count(',');
+  }
+  if (!tsv) return parseCsv(text);
+  return lines.filter((l) => l !== '').map((l) => l.split('\t'));
+}

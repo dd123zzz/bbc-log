@@ -1,8 +1,8 @@
 import type { Bag, DateKey, ImportWarning, MonthKey } from '../../types.ts';
 import { daysBetween } from '../dates/index.ts';
-import { parseCsv } from './csv.ts';
+import { parseDelimited } from './csv.ts';
 
-export { parseCsv } from './csv.ts';
+export { parseCsv, parseDelimited } from './csv.ts';
 
 export interface SheetRow {
   seq: number;
@@ -93,7 +93,7 @@ interface Parsed {
 }
 
 export function importInventoryCsv(text: string, opts: ImportOptions): ImportResult {
-  const rows = parseCsv(text);
+  const rows = parseDelimited(text);
   const bags: Bag[] = [];
   const warnings: ImportWarning[] = [];
   const sheet: SheetRow[] = [];

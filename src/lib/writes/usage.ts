@@ -1,0 +1,146 @@
+import type { WriteOp } from '../../data/repo.ts';
+import type { Bag, DateKey, Grams, LogEntry, MonthKey } from '../../types.ts';
+import { monthKeyOf } from '../dates/index.ts';
+import { shelfG } from '../inventory/index.ts';
+import { arrayRemove, arrayUnion, deleteField, increment } from './ops.ts';
+import { bagPath, logPath } from './paths.ts';
+
+export interface UsageCtx {
+  uid: string;
+  today: DateKey;
+  nowIso: string;
+  newId: () => string;
+}
+
+export class UsageError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'UsageError';
+  }
+}
+
+const r1 = (x: number): number => Math.round(x * 10) / 10;
+
+function check(g: number, what: string): number {
+  if (!Number.isFinite(g)) throw new UsageError(`${what} must be a number`);
+  return r1(g);
+}
+
+function entryBase(ctx: UsageCtx, bag: Bag, kind: LogEntry['kind'], grams: Grams): LogEntry {
+  return { id: ctx.newId(), at: ctx.nowIso, bagId: bag.id, kind, grams };
+}
+
+function withOptional(e: LogEntry, portionId?: string, note?: string): LogEntry {
+  if (portionId !== undefined) e.portionId = portionId;
+  if (note !== undefined) e.note = note;
+  return e;
+}
+
+function ops(
+  ctx: UsageCtx,
+  bag: Bag,
+  month: MonthKey,
+  logData: unknown,
+  fields: Record<string, unknown>,
+): WriteOp[] {
+  return [
+    { kind: 'set', path: logPath(ctx.uid, month), merge: true, data: { entries: logData, v: 1 } },
+    { kind: 'update', path: bagPath(ctx.uid, bag.id), fields },
+  ];
+}
+
+function getPortion(bag: Bag, id: string): Bag['portions'][string] {
+  const p = bag.portions[id];
+  if (!p) throw new UsageError(`Portion ${id} not found`);
+  return p;
+}
+
+const counterKey = (portionId?: string): string =>
+  portionId === undefined ? 'consumedG' : `portions.${portionId}.consumedG`;
+
+export function logBrew(
+  ctx: UsageCtx,
+  bag: Bag,
+  input: { grams: Grams; portionId?: string; note?: string },
+): WriteOp[] {
+  const g = check(input.grams, 'grams');
+  if (g <= 0) throw new UsageError('grams must be greater than 0');
+  if (input.portionId === undefined) {
+    if (g > shelfG(bag)) throw new UsageError('Not enough coffee on the shelf');
+  } else {
+    const p = getPortion(bag, input.portionId);
+    if (g > r1(p.grams - p.consumedG)) throw new UsageError('Not enough coffee in that portion');
+  }
+  const entry = withOptional(entryBase(ctx, bag, 'brew', g), input.portionId, input.note);
+  return ops(ctx, bag, monthKeyOf(ctx.today), arrayUnion(entry), {
+    [counterKey(input.portionId)]: increment(g),
+    lastDoseG: g,
+  });
+}
+
+export function correctWeight(
+  ctx: UsageCtx,
+  bag: Bag,
+  input: { measuredG: Grams; portionId?: string; note?: string },
+): WriteOp[] {
+  const m = check(input.measuredG, 'measuredG');
+  let original: number;
+  let remaining: number;
+  if (input.portionId === undefined) {
+    let held = 0;
+    for (const p of Object.values(bag.portions)) held += p.grams;
+    original = r1(bag.grams - held);
+    remaining = shelfG(bag);
+  } else {
+    const p = getPortion(bag, input.portionId);
+    original = p.grams;
+    remaining = r1(p.grams - p.consumedG);
+  }
+  if (m < 0) throw new UsageError('Measured weight cannot be negative');
+  if (m > original) throw new UsageError('Measured weight exceeds what was originally there');
+  const delta = r1(remaining - m);
+  if (delta === 0) return [];
+  const entry = withOptional(entryBase(ctx, bag, 'correct', delta), input.portionId, input.note);
+  return ops(ctx, bag, monthKeyOf(ctx.today), arrayUnion(entry), {
+    [counterKey(input.portionId)]: increment(delta),
+  });
+}
+
+export function freeze(ctx: UsageCtx, bag: Bag, input: { portions: Grams[] }): WriteOp[] {
+  if (input.portions.length === 0) throw new UsageError('Add at least one portion');
+  const grams = input.portions.map((g) => check(g, 'portion'));
+  if (grams.some((g) => g <= 0)) throw new UsageError('Each portion must be greater than 0');
+  const sum = r1(grams.reduce((a, b) => a + b, 0));
+  if (sum > shelfG(bag)) throw new UsageError('Portions exceed what is on the shelf');
+  const ids = grams.map(() => ctx.newId());
+  const entry: LogEntry = { ...entryBase(ctx, bag, 'freeze', sum), portionIds: ids };
+  const fields: Record<string, unknown> = {};
+  ids.forEach((id, i) => {
+    fields[`portions.${id}`] = { grams: grams[i], consumedG: 0, frozenOn: ctx.today };
+  });
+  return ops(ctx, bag, monthKeyOf(ctx.today), arrayUnion(entry), fields);
+}
+
+export function deleteEntry(ctx: UsageCtx, bag: Bag, entry: LogEntry, month: MonthKey): WriteOp[] {
+  let fields: Record<string, unknown>;
+  if (entry.kind === 'freeze') {
+    fields = {};
+    for (const id of entry.portionIds ?? []) {
+      const p = bag.portions[id];
+      if (!p || p.consumedG !== 0) throw new UsageError('portion already used');
+      fields[`portions.${id}`] = deleteField();
+    }
+  } else {
+    if (entry.portionId !== undefined) getPortion(bag, entry.portionId);
+    fields = { [counterKey(entry.portionId)]: increment(-entry.grams) };
+  }
+  return [
+    {
+      kind: 'set',
+      path: logPath(ctx.uid, month),
+      merge: true,
+      data: { entries: arrayRemove(entry), v: 1 },
+    },
+    { kind: 'update', path: bagPath(ctx.uid, bag.id), fields },
+  ];
+}
