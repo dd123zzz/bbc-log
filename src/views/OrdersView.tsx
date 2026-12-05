@@ -1,5 +1,6 @@
 import { useNavigate } from 'react-router-dom';
-import { Card, Fab, LargeTitle, ListGroup, ListRow } from '../components/index.ts';
+import { Card, LargeTitle, ListGroup, ListRow } from '../components/index.ts';
+import { PlusIcon } from '../components/icons.tsx';
 import { useOrders } from '../hooks/useOrders.ts';
 import { usePeople } from '../hooks/usePeople.ts';
 import { formatCents } from '../lib/format/index.ts';
@@ -15,7 +16,10 @@ export default function OrdersView() {
   const sorted = [...orders].sort((a, b) => b.date.localeCompare(a.date));
   return (
     <>
-      <LargeTitle title="Orders" />
+      <LargeTitle
+        title="Orders"
+        action={{ label: 'New order', icon: <PlusIcon />, onClick: () => navigate('/orders/new') }}
+      />
       {error && (
         <p role="alert" className="banner">
           {error.message}
@@ -43,7 +47,6 @@ export default function OrdersView() {
         </Card>
       )}
       <div className="fab-clearance" aria-hidden="true" />
-      <Fab aria-label="New order" onClick={() => navigate('/orders/new')} />
     </>
   );
 }

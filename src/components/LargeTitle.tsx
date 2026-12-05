@@ -1,7 +1,22 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fab } from './Fab.tsx';
 import './LargeTitle.css';
 
-export function LargeTitle({ title, children }: { title: string; children?: ReactNode }) {
+interface TitleAction {
+  label: string;
+  icon: ReactNode;
+  onClick: () => void;
+}
+
+export function LargeTitle({
+  title,
+  children,
+  action,
+}: {
+  title: string;
+  children?: ReactNode;
+  action?: TitleAction;
+}) {
   const titleRef = useRef<HTMLHeadingElement>(null);
   const [collapsed, setCollapsed] = useState(false);
 
@@ -10,8 +25,7 @@ export function LargeTitle({ title, children }: { title: string; children?: Reac
     if (!el || typeof IntersectionObserver === 'undefined') return;
     const io = new IntersectionObserver(
       ([entry]) => {
-        // Collapsed once the title has scrolled off the top.
-        setCollapsed(!entry.isIntersecting && entry.boundingClientRect.top < 0);
+        if (entry) setCollapsed(!entry.isIntersecting && (entry.boundingClientRect?.top ?? -1) < 0);
       },
       { threshold: 0 },
     );
@@ -20,16 +34,44 @@ export function LargeTitle({ title, children }: { title: string; children?: Reac
   }, []);
 
   return (
-    <header className="large-title">
-      <div className="large-title__bar" data-visible={collapsed} aria-hidden="true">
-        <span className="large-title__compact">{title}</span>
-      </div>
-      <div className="large-title__row">
-        <h1 ref={titleRef} className="large-title__h1">
+    <>
+      <div
+        className="large-title__bar"
+        data-visible={collapsed}
+        data-action={!!action}
+        aria-hidden={!collapsed}
+      >
+        <span className="large-title__compact" aria-hidden="true">
           {title}
-        </h1>
-        {children}
+        </span>
+        {action && (
+          <button
+            type="button"
+            className="large-title__action"
+            aria-label={action.label}
+            disabled={!collapsed}
+            onClick={action.onClick}
+          >
+            {action.icon}
+          </button>
+        )}
       </div>
-    </header>
+      <header className="large-title">
+        <div className="large-title__row">
+          <h1 ref={titleRef} className="large-title__h1">
+            {title}
+          </h1>
+          {children}
+        </div>
+      </header>
+      {action && (
+        <Fab
+          collapsed={collapsed}
+          aria-label={action.label}
+          icon={action.icon}
+          onClick={action.onClick}
+        />
+      )}
+    </>
   );
 }
