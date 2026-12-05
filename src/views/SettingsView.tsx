@@ -6,6 +6,7 @@ import { usePeople } from '../hooks/usePeople.ts';
 import { saveThemeOps } from '../lib/writes/settings.ts';
 import type { ThemePref } from '../types.ts';
 import { ErrorText } from './sheets/fields.tsx';
+import './views.css';
 
 const appearanceOptions: { value: ThemePref; label: string }[] = [
   { value: 'system', label: 'System' },
@@ -36,7 +37,7 @@ export default function SettingsView() {
   return (
     <>
       <LargeTitle title="Settings" />
-      <Card>
+      <Card className="settings-card">
         <ListGroup>
           <ListRow
             title="Appearance"
@@ -46,7 +47,7 @@ export default function SettingsView() {
                 value={settings.theme}
                 onChange={(theme) => void changeTheme(theme)}
                 label="Appearance"
-                disabled={loading || !!error || pending}
+                disabled={loading || !!error}
               />
             }
           />

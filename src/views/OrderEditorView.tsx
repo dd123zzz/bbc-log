@@ -1,7 +1,7 @@
 import { useState, type ComponentProps, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Button, Card, LargeTitle } from '../components/index.ts';
-import { useRepo } from '../data/RepoProvider.tsx';
+import { useCollection, useRepo } from '../data/RepoProvider.tsx';
 import { useBags, useUid } from '../hooks/useBags.ts';
 import { useOrder } from '../hooks/useOrders.ts';
 import { usePeopleSetup } from '../hooks/usePeople.ts';
@@ -172,6 +172,7 @@ function AllocationGrid({
 function Editor({
   original,
   initialOrder,
+  planAlreadySaved,
   setupPeople,
   people,
   selfId,
@@ -179,6 +180,7 @@ function Editor({
 }: {
   original: Order | null;
   initialOrder: Order | null;
+  planAlreadySaved: boolean;
   setupPeople: boolean;
   people: Person[];
   selfId: string;
@@ -361,6 +363,9 @@ function Editor({
         {original ? '‹ Order' : '‹ Orders'}
       </Link>
       <LargeTitle title={original ? 'Edit order' : 'New order'} />
+      {planAlreadySaved && (
+        <p className="hint">This plan was already saved. Start a new order below.</p>
+      )}
       <form noValidate onSubmit={(event) => void save(event)}>
         <Card className="form-card">
           <OrderInput label="Title" value={draft.title} onChange={(title) => patch({ title })} />
@@ -525,12 +530,28 @@ export default function OrderEditorView() {
   const uid = useUid();
   const { state } = useLocation();
   const plannedOrder = (state as { plannedOrder?: Order } | null)?.plannedOrder;
-  const initialOrder = !id && plannedOrder?.ownerUid === uid ? plannedOrder : null;
+  const candidate = !id && plannedOrder?.ownerUid === uid ? plannedOrder : null;
+  const {
+    data: matches,
+    loading: planLoading,
+    error: planError,
+  } = useCollection<Order>(
+    candidate ? 'orders' : null,
+    candidate
+      ? [
+          ['ownerUid', '==', uid],
+          ['__id', '==', candidate.id],
+        ]
+      : undefined,
+  );
+  const planAlreadySaved = !!candidate && Object.hasOwn(matches, candidate.id);
+  const initialOrder = planAlreadySaved ? null : candidate;
   const { settings, loading: peopleLoading, error: peopleError } = usePeopleSetup(!initialOrder);
   const { data: order, loading: orderLoading, error: orderError } = useOrder(id);
   const { bags, loading: bagsLoading, error: bagsError } = useBags();
-  const error = orderError?.message ?? (id ? bagsError?.message : null) ?? peopleError;
-  const loading = peopleLoading || orderLoading || (id && bagsLoading);
+  const error =
+    planError?.message ?? orderError?.message ?? (id ? bagsError?.message : null) ?? peopleError;
+  const loading = planLoading || peopleLoading || orderLoading || (id && bagsLoading);
   const found = !id || order?.ownerUid === uid;
 
   const setupPeople = !!initialOrder && !settings.selfId;
@@ -543,6 +564,7 @@ export default function OrderEditorView() {
         key={id ?? initialOrder?.id ?? 'new'}
         original={order}
         initialOrder={initialOrder}
+        planAlreadySaved={planAlreadySaved}
         setupPeople={setupPeople}
         people={readyPeople.people}
         selfId={readyPeople.selfId}

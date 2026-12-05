@@ -6,6 +6,7 @@ import { AuthProvider } from '../auth/AuthProvider.tsx';
 import { RepoProvider } from '../data/RepoProvider.tsx';
 import { createMemoryRepo } from '../data/memoryRepo.ts';
 import type { Repo } from '../data/repo.ts';
+import { planToOrder } from '../lib/planner/index.ts';
 import { equalAlloc, saveOrderOps } from '../lib/splits/index.ts';
 import { savePeopleOps } from '../lib/writes/settings.ts';
 import type { Bag, Order, OrderItem, Person } from '../types.ts';
@@ -25,8 +26,8 @@ async function seeded() {
   return repo;
 }
 
-function renderAt(repo: Repo, path: string) {
-  window.history.replaceState(null, '', '#' + path);
+function renderAt(repo: Repo, path: string, state: unknown = null) {
+  window.history.replaceState({ usr: state }, '', '#' + path);
   render(
     <AuthProvider demo>
       <RepoProvider repo={repo}>
@@ -35,6 +36,28 @@ function renderAt(repo: Repo, path: string) {
     </AuthProvider>,
   );
 }
+
+it('opens a blank order with a hint when a plan from router state already exists', async () => {
+  const repo = await seeded();
+  const plannedOrder = planToOrder(
+    { coffees: [], people: 1 },
+    {
+      id: 'already-saved',
+      title: 'Old plan',
+      date: '2026-12-04',
+      ownerUid: 'demo',
+      participants: ['A'],
+      newItemId: () => 'item',
+    },
+  );
+  await repo.commit([
+    { kind: 'set', path: `orders/${plannedOrder.id}`, data: { ...plannedOrder } },
+  ]);
+  renderAt(repo, '/orders/new', { plannedOrder });
+  expect((await screen.findByLabelText<HTMLInputElement>('Title')).value).toBe('');
+  expect(screen.getByText('This plan was already saved. Start a new order below.')).toBeTruthy();
+  expect((await repo.getCollection<Order>('orders'))[plannedOrder.id].title).toBe('Old plan');
+});
 
 function enter(label: string, value: string, scope: HTMLElement = document.body) {
   fireEvent.change(within(scope).getByLabelText(label), { target: { value } });

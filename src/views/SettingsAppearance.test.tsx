@@ -11,6 +11,7 @@ import type { ThemePref } from '../types.ts';
 
 afterEach(() => {
   cleanup();
+  localStorage.removeItem('bbc-log-theme');
   document.head.querySelectorAll('[data-theme-test]').forEach((element) => element.remove());
 });
 
@@ -57,6 +58,7 @@ it('applies Dark and then System to the root and both theme colors with one op e
   await waitFor(() => expect(dark.disabled).toBe(false));
   fireEvent.click(dark);
   await waitFor(() => expect(root.dataset.theme).toBe('dark'));
+  expect(localStorage.getItem('bbc-log-theme')).toBe('dark');
   expect(colors.map((meta) => meta.content.toLowerCase())).toEqual(['#121110', '#121110']);
   expect(commit).toHaveBeenCalledTimes(1);
   expect(commit.mock.calls[0][0]).toEqual(saveThemeOps('demo', 'dark'));
@@ -65,7 +67,37 @@ it('applies Dark and then System to the root and both theme colors with one op e
   await waitFor(() => expect(system.disabled).toBe(false));
   fireEvent.click(system);
   await waitFor(() => expect(root.hasAttribute('data-theme')).toBe(false));
+  expect(localStorage.getItem('bbc-log-theme')).toBe('light');
   expect(colors.map((meta) => meta.content.toLowerCase())).toEqual(['#f3f0eb', '#f3f0eb']);
   expect(commit).toHaveBeenCalledTimes(2);
   expect(commit.mock.calls[1][0]).toEqual(saveThemeOps('demo', 'system'));
+});
+
+it('keeps focus on the selected option when changing Appearance with arrow keys', async () => {
+  const repo = createMemoryRepo({ storage: null });
+  const commit = repo.commit.bind(repo);
+  let finishSave!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    finishSave = resolve;
+  });
+  vi.spyOn(repo, 'commit').mockImplementation(async (ops) => {
+    await commit(ops);
+    await pending;
+  });
+  window.history.replaceState(null, '', '#/settings');
+  render(
+    <AuthProvider demo>
+      <RepoProvider repo={repo}>
+        <App />
+      </RepoProvider>
+    </AuthProvider>,
+  );
+  const system = await screen.findByRole<HTMLButtonElement>('radio', { name: 'System' });
+  await waitFor(() => expect(system.disabled).toBe(false));
+  system.focus();
+  fireEvent.keyDown(system, { key: 'ArrowRight' });
+  const light = await screen.findByRole('radio', { name: 'Light', checked: true });
+  expect(document.activeElement).toBe(light);
+  expect(light).toHaveProperty('disabled', false);
+  finishSave();
 });
