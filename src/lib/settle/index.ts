@@ -66,6 +66,17 @@ export function settleUp(nets: Record<string, Cents>, order: string[]): Transfer
 }
 
 export function recordPaymentOps(order: Order, payment: Payment): WriteOp[] {
+  if (payment.from === payment.to)
+    throw new RangeError('A payment must go to a different recipient');
+  if (!Number.isSafeInteger(payment.amountCents) || payment.amountCents <= 0) {
+    throw new RangeError('Payment amount must be positive whole cents');
+  }
+  if (
+    !order.participants.includes(payment.from) ||
+    (payment.to !== 'seller' && !order.participants.includes(payment.to))
+  ) {
+    throw new RangeError('Payment people must be order participants');
+  }
   return [
     {
       kind: 'update',
