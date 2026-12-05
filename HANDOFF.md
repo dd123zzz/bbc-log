@@ -16,7 +16,8 @@
 - 2026-12-04: **Coding goes to Codex (GPT-6.2 Sol/Astra) via handoff docs** in the `~/bbc-log-prebuild` worktree, on a per-stage branch. The orchestrator writes the specs, runs Opus reviews, verifies, and merges with the user's approval.
 - 2026-12-04: When the page scrolls, the FAB shrinks into the compact title bar (user decision).
 - 2026-12-05: Adding or removing a participant re-splits every item evenly, even when grams were set by hand (user decision).
-- 2026-12-05: Settling with a person spreads one payment across that pair's open orders, oldest first, as one batch (one payment per order, per D4).
+- 2026-12-05: **Settle-up is pairwise** (user decision, after Codex flagged that a global minimal settle-up can suggest pairs who share no order). Suggestions come from each order's own debts, netted per pair. One payment is spread across that pair's open orders, oldest first, as one batch.
+- 2026-12-05: **Offsets close out.** When a pair is even across orders, one action records matching offset payments on each order; no money moves. Partial amounts are only allowed when all of a pair's debts go the same direction.
 - 2026-12-04: Visual direction is "Solid Glass" (docs/DESIGN.md): Apple's floating capsule shapes, fully opaque.
 
 ## Progress
