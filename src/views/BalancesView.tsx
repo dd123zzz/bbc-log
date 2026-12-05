@@ -1,0 +1,196 @@
+import { useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
+import { Button, Card, LargeTitle, ListGroup, ListRow, Sheet } from '../components/index.ts';
+import { useOrderBalances } from '../hooks/useOrderBalances.ts';
+import { usePaymentCommit } from '../hooks/usePaymentCommit.ts';
+import { usePeople } from '../hooks/usePeople.ts';
+import { formatCents } from '../lib/format/index.ts';
+import { pairBalances, settlePairOps, type PairBalance } from '../lib/settle/index.ts';
+import { BalanceTable, MyNet } from './BalanceTable.tsx';
+import { ErrorText } from './sheets/fields.tsx';
+import { paymentCents } from './sheets/helpers.ts';
+import { AmountField } from './sheets/paymentFields.tsx';
+import './views.css';
+
+function orderCount(count: number): string {
+  return count + (count === 1 ? ' order' : ' orders');
+}
+
+function sameDebts(a: PairBalance, b: PairBalance): boolean {
+  return (
+    a.from === b.from &&
+    a.to === b.to &&
+    a.orders.length === b.orders.length &&
+    a.orders.every((debt, index) => {
+      const other = b.orders[index];
+      return (
+        debt.orderId === other.orderId &&
+        debt.from === other.from &&
+        debt.to === other.to &&
+        debt.amountCents === other.amountCents
+      );
+    })
+  );
+}
+
+export default function BalancesView() {
+  const { validOrders, totals, hasInvalidOrders, error, loading } = useOrderBalances();
+  const { settings, loading: peopleLoading, error: peopleError } = usePeople();
+  const { commit, pending, error: commitError, clearError } = usePaymentCommit();
+  const [selection, setSelection] = useState<PairBalance | null>(null);
+  const [amount, setAmount] = useState('');
+  const { selfId, people } = settings;
+  const peopleOrder = people.map(({ id }) => id).filter((id) => id !== selfId);
+  const names = new Map(people.map(({ id, name }) => [id, name]));
+  if (selfId) {
+    peopleOrder.unshift(selfId);
+    names.set(selfId, 'Me');
+  }
+  const name = (id: string) => names.get(id) ?? id;
+  const pairs = pairBalances(validOrders, peopleOrder);
+  const failure = error ?? peopleError;
+  const ready = !loading && !peopleLoading && !failure;
+  const even = selection?.amountCents === 0;
+  const bothWays = selection?.orders.some(({ from }) => from !== selection.from) ?? false;
+
+  function open(pair: PairBalance) {
+    clearError();
+    setAmount((pair.amountCents / 100).toFixed(2));
+    setSelection(pair);
+  }
+
+  function close() {
+    if (!pending) setSelection(null);
+  }
+
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selection) return;
+    const { from: a, to: b } = selection;
+    void commit(
+      ({ today: at, newId }) => {
+        if (!pairs.some((pair) => sameDebts(selection, pair))) {
+          throw new RangeError(
+            'These order debts changed. Close this sheet and choose the current balance.',
+          );
+        }
+        return settlePairOps(validOrders, {
+          a,
+          b,
+          at,
+          newId,
+          ...(bothWays ? {} : { amountCents: paymentCents(amount) }),
+        });
+      },
+      () => setSelection(null),
+    );
+  }
+
+  return (
+    <>
+      <Link to="/orders" className="back-link">
+        ‹ Orders
+      </Link>
+      <LargeTitle title="Balances" />
+      {failure && (
+        <p role="alert" className="banner">
+          {failure.message}
+        </p>
+      )}
+      {(loading || peopleLoading) && <p className="empty">Loading…</p>}
+      {ready && (
+        <>
+          <Card className="balances-card balances-card--summary">
+            <MyNet net={selfId && Object.hasOwn(totals, selfId) ? totals[selfId] : 0} />
+            {hasInvalidOrders && <p className="hint">Some orders couldn't be included.</p>}
+          </Card>
+          <h2 className="section-title">Per-person balances</h2>
+          <BalanceTable label="Per-person balances" ids={peopleOrder} names={names} nets={totals} />
+          <h2 className="section-title" id="settle-up-heading">
+            Settle up
+          </h2>
+          {pairs.length ? (
+            <Card>
+              <ListGroup aria-labelledby="settle-up-heading">
+                {pairs.map((pair) => {
+                  const { from, to, amountCents, orders } = pair;
+                  const count = orderCount(orders.length);
+                  const title =
+                    amountCents === 0
+                      ? name(from) + ' and ' + name(to) + ' are even · ' + count + ' to close'
+                      : name(from) +
+                        ' pays ' +
+                        name(to) +
+                        ' ' +
+                        formatCents(amountCents) +
+                        ' · ' +
+                        count;
+                  return (
+                    <ListRow
+                      key={JSON.stringify([from, to])}
+                      title={title}
+                      actions={
+                        <Button variant="secondary" disabled={pending} onClick={() => open(pair)}>
+                          {amountCents === 0 ? 'Close out' : 'Record'}
+                        </Button>
+                      }
+                    />
+                  );
+                })}
+              </ListGroup>
+            </Card>
+          ) : (
+            <p className="empty">No order debts to settle.</p>
+          )}
+        </>
+      )}
+      <Sheet
+        open={selection !== null}
+        title={even ? 'Close out' : 'Record payment'}
+        onClose={close}
+      >
+        {selection && (
+          <form className="payment-form" noValidate onSubmit={save}>
+            {even ? (
+              <p>
+                Record offsetting payments on {orderCount(selection.orders.length)}? No money
+                changes hands.
+              </p>
+            ) : (
+              <>
+                <p>
+                  {name(selection.from)} pays {name(selection.to)}
+                </p>
+                <AmountField
+                  value={amount}
+                  readOnly={bothWays}
+                  disabled={pending}
+                  description={
+                    'Up to ' +
+                    formatCents(selection.amountCents) +
+                    ' across ' +
+                    orderCount(selection.orders.length)
+                  }
+                  onChange={(value) => {
+                    setAmount(value);
+                    clearError();
+                  }}
+                />
+                {bothWays && <p className="hint">Settles in full (debts go both ways)</p>}
+              </>
+            )}
+            <ErrorText message={commitError} />
+            <div className="actions">
+              <Button variant="secondary" onClick={close} disabled={pending}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={pending}>
+                {even ? 'Close out' : 'Save'}
+              </Button>
+            </div>
+          </form>
+        )}
+      </Sheet>
+    </>
+  );
+}

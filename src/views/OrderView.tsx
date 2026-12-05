@@ -5,11 +5,28 @@ import { useOrder } from '../hooks/useOrders.ts';
 import { usePeople } from '../hooks/usePeople.ts';
 import { formatCents, formatGrams } from '../lib/format/index.ts';
 import { currentG } from '../lib/inventory/index.ts';
-import { itemCost, personShares } from '../lib/splits/index.ts';
+import { orderNets } from '../lib/settle/index.ts';
+import { itemCost, personShares, validateOrder } from '../lib/splits/index.ts';
+import type { Order } from '../types.ts';
+import { BalanceTable } from './BalanceTable.tsx';
+import { OrderPayments } from './OrderPayments.tsx';
 import { OrderSharesTable } from './OrderSharesTable.tsx';
 import { bagLabel } from './sheets/helpers.ts';
 import './orders.css';
 import './views.css';
+
+function calculateOrder(order: Order) {
+  try {
+    validateOrder(order);
+    return {
+      shares: personShares(order),
+      nets: orderNets(order),
+      items: order.items.map((item) => ({ item, cost: itemCost(order, item) })),
+    };
+  } catch {
+    return null;
+  }
+}
 
 export default function OrderView() {
   const { id } = useParams();
@@ -17,7 +34,9 @@ export default function OrderView() {
   const { data: order, loading, error } = useOrder(id);
   const { settings } = usePeople();
   const { bags } = useBags();
+  const names = new Map(settings.people.map(({ id, name }) => [id, name]));
   const linkedBags = bags.filter((bag) => bag.orderRef?.orderId === id);
+  const calculated = order && calculateOrder(order);
 
   return (
     <>
@@ -38,7 +57,14 @@ export default function OrderView() {
       )}
       {loading && <p className="empty">Loading…</p>}
       {!loading && !error && !order && <p className="empty">Order not found.</p>}
-      {order && (
+      {order && !calculated && (
+        <Card>
+          <ListGroup aria-label="Order calculation">
+            <ListRow title="Couldn't calculate this order" />
+          </ListGroup>
+        </Card>
+      )}
+      {order && calculated && (
         <>
           <p className="hint">
             <time dateTime={order.date}>{order.date}</time>
@@ -61,27 +87,24 @@ export default function OrderView() {
                   </tr>
                 </thead>
                 <tbody>
-                  {order.items.map((item) => {
-                    const cost = itemCost(order, item);
-                    return (
-                      <tr key={item.id}>
-                        <th scope="row">
-                          {item.name}
-                          <span className="order-table__detail">{item.roaster}</span>
-                        </th>
-                        <td>{formatCents(cost.coffeeCents)}</td>
-                        <td>{formatCents(cost.tariffCents)}</td>
-                        <td>{formatCents(cost.totalCents)}</td>
-                      </tr>
-                    );
-                  })}
+                  {calculated.items.map(({ item, cost }) => (
+                    <tr key={item.id}>
+                      <th scope="row">
+                        {item.name}
+                        <span className="order-table__detail">{item.roaster}</span>
+                      </th>
+                      <td>{formatCents(cost.coffeeCents)}</td>
+                      <td>{formatCents(cost.tariffCents)}</td>
+                      <td>{formatCents(cost.totalCents)}</td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
           </Card>
           <h2 className="section-title">Shares</h2>
           <OrderSharesTable
-            shares={personShares(order)}
+            shares={calculated.shares}
             participants={order.participants}
             people={settings.people}
           />
@@ -102,7 +125,19 @@ export default function OrderView() {
               </Card>
             </>
           )}
-          <p className="hint order-payments">Payments: coming in Stage 4</p>
+          <OrderPayments
+            key={order.id}
+            order={order}
+            names={names}
+            editable={order.ownerUid === uid}
+          />
+          <h2 className="section-title">Order balances</h2>
+          <BalanceTable
+            label="Order balances"
+            ids={order.participants}
+            names={names}
+            nets={calculated.nets}
+          />
         </>
       )}
     </>

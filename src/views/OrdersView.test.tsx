@@ -71,10 +71,54 @@ it('lists newest orders first and opens the EUR order cost breakdown', async () 
       .getAllByRole('cell')
       .map((cell) => cell.textContent),
   ).toEqual(['$55.00', '$8.25', '$63.25']);
-  expect(screen.getByText('Payments: coming in Stage 4')).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Payments' })).toBeTruthy();
   expect(
     within(screen.getByRole('list', { name: 'My bags' }))
       .getByRole('link')
       .getAttribute('href'),
   ).toBe('/bag/euro-bag');
+});
+
+it('shows a fallback row for a corrupt order in the list and detail', async () => {
+  const repo = createMemoryRepo({ storage: null });
+  await repo.commit([
+    {
+      kind: 'set',
+      path: 'orders/corrupt',
+      data: {
+        id: 'corrupt',
+        ownerUid: 'demo',
+        title: 'Corrupt order',
+        date: '2026-11-20',
+        currency: 'USD',
+        fxRate: 0,
+        tariffPct: 0,
+        participants: ['A'],
+        items: [],
+        extras: [],
+        payments: [],
+        alloc: {},
+        viewerEmails: [],
+        v: 1,
+      },
+    },
+  ]);
+  render(
+    <AuthProvider demo>
+      <RepoProvider repo={repo}>
+        <MemoryRouter initialEntries={['/orders']}>
+          <Routes>
+            <Route path="/orders" element={<OrdersView />} />
+            <Route path="/orders/:id" element={<OrderView />} />
+          </Routes>
+        </MemoryRouter>
+      </RepoProvider>
+    </AuthProvider>,
+  );
+
+  const list = await screen.findByRole('list', { name: 'Orders' });
+  expect(within(list).getByText("Couldn't calculate this order")).toBeTruthy();
+  fireEvent.click(within(list).getByRole('link', { name: /Corrupt order/ }));
+  const fallback = await screen.findByRole('list', { name: 'Order calculation' });
+  expect(within(fallback).getByText("Couldn't calculate this order")).toBeTruthy();
 });

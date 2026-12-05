@@ -223,12 +223,17 @@ export function saveOrderOps(
   opts: SaveOrderOptions,
 ): WriteOp[] {
   validateOrder(order);
-  const existing = new Map(
-    opts.existingBags.flatMap((bag) =>
-      bag.orderRef?.orderId === order.id ? [[bag.orderRef.itemId, bag] as const] : [],
-    ),
-  );
-  const ops: WriteOp[] = [{ kind: 'set', path: 'orders/' + order.id, data: { ...order } }];
+  const existing = new Map<string, Bag>();
+  for (const bag of opts.existingBags) {
+    const ref = bag.orderRef;
+    if (ref?.orderId !== order.id) continue;
+    if (existing.has(ref.itemId)) throw new SplitError('Duplicate bags for item ' + ref.itemId);
+    existing.set(ref.itemId, bag);
+  }
+  const viewerEmails = [...new Set(order.viewerEmails.map((email) => email.trim().toLowerCase()))];
+  const ops: WriteOp[] = [
+    { kind: 'set', path: 'orders/' + order.id, data: { ...order, viewerEmails } },
+  ];
   const bags = myBags(order, meId, {
     newBagId: (itemId) => existing.get(itemId)?.id ?? opts.newBagId(itemId),
   });

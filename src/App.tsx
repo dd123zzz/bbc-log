@@ -8,6 +8,7 @@ import OrdersView from './views/OrdersView.tsx';
 import StatsView from './views/StatsView.tsx';
 import BagView from './views/BagView.tsx';
 import ImportView from './views/ImportView.tsx';
+import BalancesView from './views/BalancesView.tsx';
 import PeopleView from './views/PeopleView.tsx';
 import SettingsView from './views/SettingsView.tsx';
 
@@ -31,6 +32,7 @@ export default function App() {
           <Route path="/shelf" element={<ShelfView />} />
           <Route path="/freezer" element={<FreezerView />} />
           <Route path="/orders" element={<OrdersView />} />
+          <Route path="/balances" element={<BalancesView />} />
           <Route path="/orders/new" element={<OrderEditorView />} />
           <Route path="/orders/:id" element={<OrderView />} />
           <Route path="/orders/:id/edit" element={<OrderEditorView />} />

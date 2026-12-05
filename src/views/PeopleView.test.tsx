@@ -87,3 +87,19 @@ it('blocks removing a person used by an order', async () => {
   fireEvent.click(remove);
   expect(commit).not.toHaveBeenCalled();
 });
+
+it('trims and lowercases emails in the settings write builder', async () => {
+  const repo = createMemoryRepo({ storage: null });
+  const me = { id: 'A', name: 'Me', initials: 'ME', email: '  Me@EXAMPLE.com  ' };
+  await repo.commit(savePeopleOps('demo', [me], me.id));
+  expect((await repo.getCollection('users')).demo).toMatchObject({
+    people: [{ ...me, email: 'me@example.com' }],
+  });
+  expect(me.email).toBe('  Me@EXAMPLE.com  ');
+});
+
+it('requires selfId to reference one of the saved people', () => {
+  expect(() => savePeopleOps('demo', [{ id: 'A', name: 'Me', initials: 'ME' }], 'B')).toThrow(
+    'Self must be one of the people',
+  );
+});

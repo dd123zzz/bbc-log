@@ -410,3 +410,26 @@ describe('saving an existing order', () => {
     ).toThrow('bag already in use');
   });
 });
+
+it('normalizes and de-duplicates order viewer emails', () => {
+  const order = { ...order1, viewerEmails: ['Friend@EXAMPLE.com', 'friend@example.com'] };
+  const [write] = saveOrderOps('u', order, 'A', { newBagId: (id) => id, existingBags: [] });
+  expect(write).toMatchObject({ kind: 'set', data: { viewerEmails: ['friend@example.com'] } });
+  expect(order.viewerEmails).toEqual(['Friend@EXAMPLE.com', 'friend@example.com']);
+});
+
+it('rejects duplicate existing bags for one order item', () => {
+  const newBagId = (id: string) => 'bag-' + id;
+  const docs = applyOps(
+    new Map(),
+    saveOrderOps('u', order1, 'A', { newBagId, existingBags: [] }),
+    '2026-12-04T12:00:00Z',
+  );
+  const bag = docs.get('users/u/bags/bag-X') as unknown as Bag;
+  expect(() =>
+    saveOrderOps('u', order1, 'A', {
+      newBagId,
+      existingBags: [bag, { ...bag, id: 'duplicate-x' }],
+    }),
+  ).toThrow(SplitError);
+});
