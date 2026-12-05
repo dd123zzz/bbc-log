@@ -43,7 +43,7 @@
   font-weight: 600;
 }
 
-.order-shares tr > :last-child {
+.order-shares .order-shares__total {
   position: sticky;
   right: 0;
   background: var(--surface-1);

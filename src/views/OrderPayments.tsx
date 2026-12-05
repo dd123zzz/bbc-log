@@ -4,12 +4,12 @@ import { usePaymentCommit } from '../hooks/usePaymentCommit.ts';
 import { useToday } from '../hooks/useToday.ts';
 import { formatCents } from '../lib/format/index.ts';
 import { deletePaymentOps, recordPaymentOps } from '../lib/settle/index.ts';
-import type { Order, Payment } from '../types.ts';
+import type { Order } from '../types.ts';
 import { ErrorText, Field } from './sheets/fields.tsx';
 import { paymentCents } from './sheets/helpers.ts';
 import { AmountField } from './sheets/paymentFields.tsx';
 
-type PaymentDialog = { kind: 'record' } | { kind: 'delete'; payment: Payment };
+type PaymentDialog = { kind: 'record' } | { kind: 'delete'; paymentId: string };
 
 export function OrderPayments({
   order,
@@ -29,6 +29,10 @@ export function OrderPayments({
   const [date, setDate] = useState<string | null>(null);
   const name = (id: string) => names.get(id) ?? id;
   const recipient = (id: string) => (id === 'seller' ? 'Seller' : name(id));
+  const selectedPayment =
+    dialog?.kind === 'delete'
+      ? order.payments.find(({ id }) => id === dialog.paymentId)
+      : undefined;
 
   function openRecord() {
     setFrom(order.participants[0] ?? '');
@@ -49,7 +53,8 @@ export function OrderPayments({
     void commit(
       ({ today, newId }) => {
         if (dialog.kind === 'delete') {
-          return deletePaymentOps(order, dialog.payment, order.payments);
+          if (!selectedPayment) throw new RangeError('This payment was already deleted');
+          return deletePaymentOps(order, selectedPayment, order.payments);
         }
         const at = date ?? today;
         if (
@@ -100,9 +105,10 @@ export function OrderPayments({
                     <Button
                       variant="secondary"
                       disabled={pending}
+                      aria-label={`Delete payment ${name(payment.from)} to ${recipient(payment.to)} ${formatCents(payment.amountCents)}`}
                       onClick={() => {
                         clearError();
-                        setDialog({ kind: 'delete', payment });
+                        setDialog({ kind: 'delete', paymentId: payment.id });
                       }}
                     >
                       Delete
@@ -124,7 +130,11 @@ export function OrderPayments({
       >
         <form className="payment-form" noValidate onSubmit={save}>
           {dialog?.kind === 'delete' ? (
-            <p>Delete this {formatCents(dialog.payment.amountCents)} payment?</p>
+            <p>
+              {selectedPayment
+                ? `Delete this ${formatCents(selectedPayment.amountCents)} payment?`
+                : 'Delete this payment?'}
+            </p>
           ) : (
             <>
               <Field label="From">

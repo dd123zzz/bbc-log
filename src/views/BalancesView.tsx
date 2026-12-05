@@ -140,7 +140,16 @@ export default function BalancesView() {
                       key={JSON.stringify([from, to])}
                       title={title}
                       actions={
-                        <Button variant="secondary" disabled={pending} onClick={() => open(pair)}>
+                        <Button
+                          variant="secondary"
+                          disabled={pending}
+                          aria-label={
+                            amountCents === 0
+                              ? `Close out ${name(from)} and ${name(to)}`
+                              : `Record ${name(from)} pays ${name(to)} ${formatCents(amountCents)}`
+                          }
+                          onClick={() => open(pair)}
+                        >
                           {amountCents === 0 ? 'Close out' : 'Record'}
                         </Button>
                       }

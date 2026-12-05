@@ -25,7 +25,9 @@ export function OrderSharesTable({
               <th scope="col">Grams</th>
               <th scope="col">Coffee</th>
               <th scope="col">Extras</th>
-              <th scope="col">Total</th>
+              <th scope="col" className="order-shares__total">
+                Total
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -37,7 +39,7 @@ export function OrderSharesTable({
                   <td>{formatGrams(share.grams)}</td>
                   <td>{formatCents(share.coffeeCents)}</td>
                   <td>{formatCents(share.extrasCents)}</td>
-                  <td>{formatCents(share.totalCents)}</td>
+                  <td className="order-shares__total">{formatCents(share.totalCents)}</td>
                 </tr>
               );
             })}
@@ -47,7 +49,7 @@ export function OrderSharesTable({
               <th scope="row" colSpan={4}>
                 Order total
               </th>
-              <td>{formatCents(total)}</td>
+              <td className="order-shares__total">{formatCents(total)}</td>
             </tr>
           </tfoot>
         </table>
