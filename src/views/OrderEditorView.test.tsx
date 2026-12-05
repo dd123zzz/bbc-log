@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import App from '../App.tsx';
 import { AuthProvider } from '../auth/AuthProvider.tsx';
@@ -118,6 +118,13 @@ it('creates Order 1 through the editor in one batch and shows the proven shares 
   expect(commit.mock.calls[0][0]).toHaveLength(3);
   const [order] = Object.values(await repo.getCollection<Order>('orders'));
   expect(order.viewerEmails).toEqual(['b@example.com', 'd@example.com']);
+  expect(order.people).toEqual({
+    A: { name: 'A', initials: 'AA', email: 'owner@example.com' },
+    B: { name: 'B', initials: 'BB', email: 'b@example.com' },
+    C: { name: 'C', initials: 'CC' },
+    D: { name: 'D', initials: 'DD', email: 'd@example.com' },
+  });
+  await act(() => repo.commit([{ kind: 'update', path: 'users/demo', fields: { people: [] } }]));
   expectShares();
 
   fireEvent.click(screen.getByRole('link', { name: 'Shelf' }));

@@ -27,7 +27,7 @@ export function OrderPayments({
   const [to, setTo] = useState('seller');
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState<string | null>(null);
-  const name = (id: string) => names.get(id) ?? id;
+  const name = (id: string) => names.get(id) ?? 'Unknown';
   const recipient = (id: string) => (id === 'seller' ? 'Seller' : name(id));
   const selectedPayment =
     dialog?.kind === 'delete'

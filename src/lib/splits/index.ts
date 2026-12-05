@@ -1,5 +1,5 @@
 import type { WriteOp } from '../../data/repo.ts';
-import type { Bag, Cents, Grams, Order, OrderItem } from '../../types.ts';
+import type { Bag, Cents, Grams, Order, OrderItem, Person } from '../../types.ts';
 import { monthKeyOf } from '../dates/index.ts';
 import { bagPath } from '../writes/paths.ts';
 import { largestRemainder } from './largestRemainder.ts';
@@ -25,6 +25,17 @@ interface BagOptions {
 
 interface SaveOrderOptions extends BagOptions {
   existingBags: Bag[];
+  people?: readonly Person[];
+}
+
+export function orderPeople(order: Order, settingsPeople: readonly Person[]): Person[] {
+  const byId = new Map(settingsPeople.map((person) => [person.id, person]));
+  return order.participants.map((id) => {
+    const snapshot = order.people && Object.hasOwn(order.people, id) ? order.people[id] : undefined;
+    return snapshot
+      ? { ...snapshot, id }
+      : (byId.get(id) ?? { id, name: 'Unknown', initials: '?' });
+  });
 }
 
 const tenths = (grams: Grams): number => Math.round(grams * 10);
@@ -231,8 +242,23 @@ export function saveOrderOps(
     existing.set(ref.itemId, bag);
   }
   const viewerEmails = [...new Set(order.viewerEmails.map((email) => email.trim().toLowerCase()))];
+  const currentPeople = new Map(opts.people?.map((person) => [person.id, person]));
+  const people = Object.fromEntries(
+    order.participants.flatMap((id) => {
+      const snapshot =
+        order.people && Object.hasOwn(order.people, id) ? order.people[id] : undefined;
+      const person = currentPeople.get(id) ?? snapshot;
+      if (!person) return [];
+      const { name, initials, email } = person;
+      return [[id, { name, initials, ...(email === undefined ? {} : { email }) }]];
+    }),
+  );
   const ops: WriteOp[] = [
-    { kind: 'set', path: 'orders/' + order.id, data: { ...order, viewerEmails } },
+    {
+      kind: 'set',
+      path: 'orders/' + order.id,
+      data: { ...order, viewerEmails, ...(opts.people || order.people ? { people } : {}) },
+    },
   ];
   const bags = myBags(order, meId, {
     newBagId: (itemId) => existing.get(itemId)?.id ?? opts.newBagId(itemId),

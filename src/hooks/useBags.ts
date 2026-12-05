@@ -5,7 +5,9 @@ import { bagsPath, logsPath } from '../lib/writes/paths.ts';
 import type { Bag, MonthLog } from '../types.ts';
 
 export function useUid(): string {
-  return useAuth().user?.uid ?? 'demo';
+  const { user } = useAuth();
+  if (!user) throw new Error('Sign in before opening account data.');
+  return user.uid;
 }
 
 export function useBags(): { bags: Bag[]; loading: boolean; error: Error | null } {

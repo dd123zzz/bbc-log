@@ -340,10 +340,12 @@ function Editor({
         id,
         viewerEmails,
         payments: original?.payments ?? order.payments,
+        ...(original?.people ? { people: original.people } : {}),
       };
       const options = {
         newBagId: newId,
         existingBags: bags.filter((bag) => bag.orderRef?.orderId === id),
+        people,
       };
       await repo.commit(
         setupPeople

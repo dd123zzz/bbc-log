@@ -418,6 +418,29 @@ it('normalizes and de-duplicates order viewer emails', () => {
   expect(order.viewerEmails).toEqual(['Friend@EXAMPLE.com', 'friend@example.com']);
 });
 
+it('snapshots current participant names, initials and emails, and keeps a removed person’s name', () => {
+  const order = {
+    ...order1,
+    people: { A: { name: 'Old A', initials: 'OA' }, C: { name: 'Removed C', initials: 'RC' } },
+  };
+  const [write] = saveOrderOps('u', order, 'A', {
+    newBagId: (id) => id,
+    existingBags: [],
+    people: [
+      { id: 'A', name: 'New A', initials: 'NA', email: 'a@example.com' },
+      { id: 'B', name: 'B', initials: 'BB' },
+      { id: 'D', name: 'D', initials: 'DD' },
+      { id: 'other', name: 'Other', initials: 'O' },
+    ],
+  });
+  expect(write.kind === 'set' && write.data.people).toEqual({
+    A: { name: 'New A', initials: 'NA', email: 'a@example.com' },
+    B: { name: 'B', initials: 'BB' },
+    C: { name: 'Removed C', initials: 'RC' },
+    D: { name: 'D', initials: 'DD' },
+  });
+});
+
 it('rejects duplicate existing bags for one order item', () => {
   const newBagId = (id: string) => 'bag-' + id;
   const docs = applyOps(

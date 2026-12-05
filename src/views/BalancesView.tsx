@@ -47,11 +47,16 @@ export default function BalancesView() {
   const { selfId, people } = settings;
   const peopleOrder = people.map(({ id }) => id).filter((id) => id !== selfId);
   const names = new Map(people.map(({ id, name }) => [id, name]));
+  for (const order of validOrders.toSorted((a, b) => a.date.localeCompare(b.date))) {
+    for (const id of order.participants) {
+      if (order.people && Object.hasOwn(order.people, id)) names.set(id, order.people[id].name);
+    }
+  }
   if (selfId) {
     peopleOrder.unshift(selfId);
     names.set(selfId, 'Me');
   }
-  const name = (id: string) => names.get(id) ?? id;
+  const name = (id: string) => names.get(id) ?? 'Unknown';
   const pairs = pairBalances(validOrders, peopleOrder);
   const failure = error ?? peopleError;
   const ready = !loading && !peopleLoading && !failure;

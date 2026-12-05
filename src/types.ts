@@ -103,6 +103,7 @@ export interface Order {
   extras: OrderExtra[];
   /** Person IDs in display order. */
   participants: string[];
+  people?: Record<string, { name: string; initials: string; email?: string }>;
   /** Grams by item ID and then person ID. */
   alloc: Record<string, Record<string, Grams>>;
   payments: Payment[];

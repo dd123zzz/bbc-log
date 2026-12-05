@@ -35,7 +35,7 @@ export function OrderSharesTable({
               const share = shares[id];
               return (
                 <tr key={id}>
-                  <th scope="row">{names.get(id) ?? id}</th>
+                  <th scope="row">{names.get(id) ?? 'Unknown'}</th>
                   <td>{formatGrams(share.grams)}</td>
                   <td>{formatCents(share.coffeeCents)}</td>
                   <td>{formatCents(share.extrasCents)}</td>
