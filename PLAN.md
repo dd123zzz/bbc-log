@@ -52,7 +52,7 @@ users/{uid}/logs/{YYYY-MM}  that month's usage entries (brews, corrections, free
 orders/{orderId}            one whole group order, including its payments; ownerUid + viewerEmails[] gate reads
 ```
 
-- **Bag:** `seq` (the sheet id), roaster, name, distributor, `roastDate` (`YYYY-MM-DD` or null), `purchased` (`YYYY-MM`), `grams` (my share), `costUsd` (my share), `consumedG` (shelf), `note`, optional `orderRef {orderId,itemId}`, `archived`.
+- **Bag:** `seq` (the sheet id), roaster, name, distributor, `roastDate` (`YYYY-MM-DD` or null), `purchased` (`YYYY-MM`), `grams` (my share), `costCents` (my share, integer cents), `consumedG` (shelf), `lastDoseG?` (quick-log default), `note`, optional `orderRef {orderId,itemId}`, `archived`. The canonical shapes live in `src/types.ts`.
   - `portions{portionId: {grams, consumedG, frozenOn}}`: frozen portions are stored inside the bag doc, so freezing is a single document update.
   - Derived values, never stored:
     - frozen = Σ (portion grams − portion consumed)
@@ -67,10 +67,10 @@ orders/{orderId}            one whole group order, including its payments; owner
 - **Order:**
   - Basics: `title`, `date`, `currency`, `fxRate`, `tariffPct`
   - `items[{id, roaster, name, bagGrams, qty, unitPrice}]`
-  - `extras[{label, amountUsd}]` (shipping, etc.)
+  - `extras[{label, amountCents}]` (shipping, etc.)
   - `participants[personId]`
   - `alloc{itemId:{personId:grams}}` (starts as an equal split; I can override it)
-  - `payments[{id, from: personId, to: 'seller' | personId, amountUsd, at}]` covers both paying the seller and paying people back for this order
+  - `payments[{id, from: personId, to: 'seller' | personId, amountCents, at}]` covers both paying the seller and paying people back for this order
 - **Where each action writes:**
   - Saving an order writes the order doc **and** my bag docs for my allocated grams, in one batch.
   - A brew writes an `arrayUnion` on `logs/{month}` and an `increment(consumedG)` on the bag, in one batch.
