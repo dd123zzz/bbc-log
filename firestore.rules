@@ -1,0 +1,134 @@
+// App write | Path | Fields written | Allow condition
+// savePeopleOps (including People setup) | users/{uid} | people, selfId, v | owner + validSettings
+// saveThemeOps | users/{uid} | theme, v | owner + validSettings
+// importBatches | users/{uid}/bags/{bagId} | full Bag, including optional seq | owner + validBag
+// editBag | users/{uid}/bags/{bagId} | roastDate, note | owner + validBag
+// logBrew | users/{uid}/bags/{bagId} | consumedG or portions.{id}.consumedG, lastDoseG | owner + validBag
+// correctWeight | users/{uid}/bags/{bagId} | consumedG or portions.{id}.consumedG | owner + validBag
+// freeze | users/{uid}/bags/{bagId} | portions.{id} | owner + validBag
+// deleteEntry | users/{uid}/bags/{bagId} | consumedG, portions.{id}.consumedG or delete portions.{id} | owner + validBag
+// logBrew, correctWeight, freeze, deleteEntry | users/{uid}/logs/{month} | entries, v | owner + validMonthLog
+// saveOrderOps | orders/{id} | full Order (including people) | owner + validOrder, ownerUid fixed on update
+// saveOrderOps | users/{uid}/bags/{bagId} | full Bag on create, grams/costCents/orderRef/name/roaster on update | owner + validBag
+// saveOrderOps | users/{uid}/bags/{bagId} | delete removed order bag | owner delete
+// saveFirstPlannedOrderOps | same paths and fields as savePeopleOps + saveOrderOps | same conditions in one batch
+// recordPaymentOps, deletePaymentOps, settlePairOps | orders/{id} | payments | owner + validOrder, ownerUid fixed
+
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    // Settings builders merge partial documents. A first theme write can precede People setup.
+    function validSettings(d) {
+      return d.keys().hasOnly(['people', 'selfId', 'rollingMonths', 'theme', 'v'])
+        && d.v == 1
+        && (!('people' in d) || d.people is list)
+        && (!('selfId' in d) || d.selfId is string)
+        && (!('rollingMonths' in d) || d.rollingMonths is int)
+        && (!('theme' in d) || d.theme in ['system', 'light', 'dark']);
+    }
+
+    function validOrderRef(ref) {
+      return ref is map && ref.keys().hasOnly(['orderId', 'itemId'])
+        && ref.orderId is string && ref.itemId is string;
+    }
+
+    function validBag(d) {
+      return d.keys().hasOnly([
+        'id', 'seq', 'roaster', 'name', 'distributor', 'roastDate', 'purchased',
+        'grams', 'costCents', 'consumedG', 'portions', 'note', 'orderRef', 'archived', 'lastDoseG'
+      ])
+        && d.id is string && d.roaster is string && d.name is string
+        && d.distributor is string && d.purchased is string
+        && (d.roastDate == null || d.roastDate is string)
+        && d.grams is number && d.grams >= 0
+        && d.costCents is int && d.costCents >= 0
+        && d.consumedG is number && d.portions is map
+        && d.note is string && d.archived is bool
+        && (!('seq' in d) || d.seq is int)
+        && (!('orderRef' in d) || validOrderRef(d.orderRef))
+        && (!('lastDoseG' in d) || d.lastDoseG is number);
+    }
+
+    function validMonthLog(month, d) {
+      return month.matches('^[0-9]{4}-(0[1-9]|1[0-2])$')
+        && d.keys().hasOnly(['entries', 'v'])
+        && d.entries is list && d.entries.size() <= 2000
+        && d.v == 1;
+    }
+
+    function missingOrString(values, index) {
+      return values.size() <= index || values[index] is string;
+    }
+
+    // Rules have no typed lists. Check every possible position up to the fixed limit.
+    function validViewerEmails(values) {
+      return values is list && values.size() <= 20
+        && missingOrString(values, 0) && missingOrString(values, 1)
+        && missingOrString(values, 2) && missingOrString(values, 3)
+        && missingOrString(values, 4) && missingOrString(values, 5)
+        && missingOrString(values, 6) && missingOrString(values, 7)
+        && missingOrString(values, 8) && missingOrString(values, 9)
+        && missingOrString(values, 10) && missingOrString(values, 11)
+        && missingOrString(values, 12) && missingOrString(values, 13)
+        && missingOrString(values, 14) && missingOrString(values, 15)
+        && missingOrString(values, 16) && missingOrString(values, 17)
+        && missingOrString(values, 18) && missingOrString(values, 19);
+    }
+
+    function validOrder(d) {
+      return d.keys().hasOnly([
+        'id', 'ownerUid', 'viewerEmails', 'title', 'date', 'currency', 'fxRate', 'tariffPct',
+        'items', 'extras', 'participants', 'people', 'alloc', 'payments', 'v'
+      ])
+        && d.id is string && d.ownerUid is string
+        && validViewerEmails(d.viewerEmails)
+        && d.title is string && d.date is string && d.currency is string
+        && d.fxRate is number && d.tariffPct is number
+        && d.items is list && d.extras is list && d.participants is list
+        && (!('people' in d) || d.people is map) && d.alloc is map
+        && d.payments is list && d.payments.size() <= 500
+        && d.v == 1;
+    }
+
+    function isListedViewer() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() in resource.data.viewerEmails;
+    }
+
+    match /users/{uid} {
+      allow delete: if isOwner(uid);
+      allow create, update: if isOwner(uid) && validSettings(request.resource.data);
+
+      match /{document=**} {
+        allow read: if isOwner(uid);
+      }
+
+      match /bags/{bagId} {
+        allow delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) && validBag(request.resource.data);
+      }
+
+      match /logs/{month} {
+        allow delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) && validMonthLog(month, request.resource.data);
+      }
+    }
+
+    match /orders/{id} {
+      allow read: if isOwner(resource.data.ownerUid);
+      allow read: if isListedViewer();
+      allow create: if isOwner(request.resource.data.ownerUid) && validOrder(request.resource.data);
+      allow update: if isOwner(resource.data.ownerUid)
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && validOrder(request.resource.data);
+      allow delete: if isOwner(resource.data.ownerUid);
+    }
+  }
+}
