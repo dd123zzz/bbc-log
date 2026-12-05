@@ -1,0 +1,9 @@
+node_modules
+dist
+coverage
+.env.local
+.env.*.local
+*.log
+.firebase/
+.DS_Store
+tests/fixtures/private/
