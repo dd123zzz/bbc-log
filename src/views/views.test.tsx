@@ -143,7 +143,7 @@ describe('Import', () => {
     fireEvent.change(screen.getByLabelText('Pasted data'), { target: { value: csv } });
     expect(screen.getByText('150.0 g')).toBeTruthy();
     expect(screen.getByText('$15.00')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Import 2 bags' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Import 2 bags' }));
     expect((await screen.findByRole('status')).textContent).toMatch(/Imported 2 bags/);
     expect(Object.keys(await repo.getCollection('users/demo/bags'))).toHaveLength(2);
   });

@@ -21,7 +21,11 @@ export default function ImportView() {
   const [replace, setReplace] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
-  const [existingIds, setExistingIds] = useState<string[]>([]);
+  const [inventory, setInventory] = useState<{
+    result: ImportResult;
+    ids: string[] | null;
+    error?: string;
+  } | null>(null);
 
   const result = useMemo<ImportResult | null>(
     () => (text.trim() === '' ? null : importInventoryCsv(text, { asOf: today })),
@@ -33,18 +37,24 @@ export default function ImportView() {
     let live = true;
     repo
       .getCollection(bagsPath(uid))
-      .then((c) => live && setExistingIds(Object.keys(c)))
-      .catch(() => undefined);
+      .then((docs) => live && setInventory({ result, ids: Object.keys(docs) }))
+      .catch((cause: unknown) => {
+        if (live)
+          setInventory({
+            result,
+            ids: null,
+            error: cause instanceof Error ? cause.message : 'Could not check existing bags.',
+          });
+      });
     return () => {
       live = false;
     };
   }, [repo, uid, result]);
 
-  const plan = useMemo(
-    () => (result ? planImport(result.bags, existingIds, { replace: false }) : null),
-    [result, existingIds],
-  );
-  const overlap = result ? result.bags.length - (plan?.toWrite.length ?? 0) : 0;
+  const currentInventory = inventory?.result === result ? inventory : null;
+  const plan =
+    result && currentInventory?.ids ? planImport(result.bags, currentInventory.ids) : null;
+  const overlap = plan?.skipped.length ?? 0;
 
   const totals = useMemo(() => {
     if (!result) return null;
@@ -72,7 +82,7 @@ export default function ImportView() {
   };
 
   const commit = async () => {
-    if (!result || busy) return;
+    if (!result || !plan || busy) return;
     setConfirming(false);
     setBusy(true);
     let done = 0;
@@ -103,8 +113,8 @@ export default function ImportView() {
     }
   };
 
-  const newCount = result ? result.bags.length - overlap : 0;
-  const toImport = replace ? (result?.bags.length ?? 0) : newCount;
+  const newCount = plan?.toWrite.length ?? 0;
+  const toImport = replace ? newCount + overlap : newCount;
   const onImportClick = () => {
     if (replace && overlap > 0) setConfirming(true);
     else void commit();
@@ -185,7 +195,17 @@ export default function ImportView() {
               </ul>
             </div>
           )}
-          <p className="hint">{`${newCount} new, ${overlap} already in the app (skipped)`}</p>
+          {plan ? (
+            <p className="hint">{`${newCount} new, ${overlap} already in the app (skipped)`}</p>
+          ) : currentInventory?.error ? (
+            <p role="alert" className="form-error">
+              {currentInventory.error}
+            </p>
+          ) : (
+            <p role="status" className="hint">
+              Checking existing bags…
+            </p>
+          )}
           {overlap > 0 && (
             <label className="check">
               <input

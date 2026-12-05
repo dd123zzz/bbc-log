@@ -88,6 +88,7 @@ export function createMemoryRepo(opts: MemoryRepoOptions = {}): Repo {
   }
 
   const subs = new Set<Sub>();
+  const writeErrorListeners = new Set<(error: Error) => void>();
 
   function query(path: string, where?: WhereClause[]): Record<string, Doc> {
     const prefix = `${path}/`;
@@ -148,6 +149,11 @@ export function createMemoryRepo(opts: MemoryRepoOptions = {}): Repo {
         }
         if (affected) runSafe(sub);
       }
+    },
+
+    onWriteError(callback) {
+      writeErrorListeners.add(callback);
+      return () => void writeErrorListeners.delete(callback);
     },
 
     subscribeDoc<T>(

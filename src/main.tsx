@@ -7,6 +7,7 @@ import { AuthProvider } from './auth/AuthProvider.tsx';
 import AuthGate from './auth/AuthGate.tsx';
 import { RepoProvider } from './data/RepoProvider.tsx';
 import { ThemeSync } from './components/ThemeSync.tsx';
+import { WriteErrorBanner } from './components/WriteErrorBanner.tsx';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -14,6 +15,7 @@ createRoot(document.getElementById('root')!).render(
       <AuthGate>
         <RepoProvider>
           <ThemeSync />
+          <WriteErrorBanner />
           <App />
         </RepoProvider>
       </AuthGate>
