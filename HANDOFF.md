@@ -18,6 +18,7 @@
 - 2026-12-05: Adding or removing a participant re-splits every item evenly, even when grams were set by hand (user decision).
 - 2026-12-05: **Settle-up is pairwise** (user decision, after Codex flagged that a global minimal settle-up can suggest pairs who share no order). Suggestions come from each order's own debts, netted per pair. One payment is spread across that pair's open orders, oldest first, as one batch.
 - 2026-12-05: **Offsets close out.** When a pair is even across orders, one action records matching offset payments on each order; no money moves. Partial amounts are only allowed when all of a pair's debts go the same direction.
+- 2026-12-05: **Bing Bong re-skin prototype is parked** on branch `design/bingbong` (worktree `~/bbc-log-design`, commits 182bda6 and bc5374f; brief in `docs/design/BINGBONG.md` there). It is styling only, all checks pass, and it's opaque with AA contrast. The user will decide after all development is done. If adopted, the user owns or can license the banana logo, so use it. Rebase it after the last feature merge and restyle the screens added since.
 - 2026-12-04: Visual direction is "Solid Glass" (docs/DESIGN.md): Apple's floating capsule shapes, fully opaque.
 
 ## Progress
