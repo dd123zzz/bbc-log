@@ -61,7 +61,7 @@ describe('applyOps set / delete', () => {
       data: {
         n: increment(3),
         t: serverTime(),
-        nested: { list: arrayUnion('a', 'a'), gone: deleteField() },
+        nested: { list: arrayUnion('a', 'a') },
       },
     });
     expect(out.get('a/1')).toEqual({ n: 3, t: NOW, nested: { list: ['a'] } });
@@ -101,7 +101,7 @@ describe('applyOps update', () => {
     });
   });
 
-  it('increment starts from 0 on missing, adds on number, errors on non-number', () => {
+  it('increment starts from 0 on missing and adds on number', () => {
     const s = mk({ 'a/1': { n: 2, s: 'str' } });
     const out = run(s, {
       kind: 'update',
@@ -109,9 +109,6 @@ describe('applyOps update', () => {
       fields: { n: increment(3), 'deep.count': increment(1), neg: increment(-2) },
     });
     expect(out.get('a/1')).toEqual({ n: 5, s: 'str', deep: { count: 1 }, neg: -2 });
-    expect(() => run(s, { kind: 'update', path: 'a/1', fields: { s: increment(1) } })).toThrow(
-      BatchError,
-    );
   });
 
   it('arrayUnion appends only absent items (deep equality)', () => {
@@ -144,14 +141,14 @@ describe('applyOps update', () => {
     expect(out.get('a/1')).toEqual({ u: [1, 2], r: [] });
   });
 
-  it('union/remove on a non-array throws', () => {
-    const s = mk({ 'a/1': { n: 1 } });
-    expect(() => run(s, { kind: 'update', path: 'a/1', fields: { n: arrayUnion(1) } })).toThrow(
-      BatchError,
-    );
-    expect(() => run(s, { kind: 'update', path: 'a/1', fields: { n: arrayRemove(1) } })).toThrow(
-      BatchError,
-    );
+  it('type mismatches overwrite like Firestore', () => {
+    const s = mk({ 'a/1': { n: 'str', m: 1, k: 'x' } });
+    const out = run(s, {
+      kind: 'update',
+      path: 'a/1',
+      fields: { n: increment(4), m: arrayUnion(1, 1, 2), k: arrayRemove('x') },
+    });
+    expect(out.get('a/1')).toEqual({ n: 4, m: [1, 2], k: [] });
   });
 
   it('deleteField removes the key (dotted too); serverTime writes nowIso', () => {
@@ -227,5 +224,63 @@ describe('applyOps batches', () => {
     expect(data.m.y.z).toBe(1);
     (out.get('a/1')!.l as unknown[]).push('mut');
     expect(s.get('a/1')!.l).toEqual([1]);
+  });
+});
+
+const upd = (fields: Record<string, unknown>) =>
+  ({ kind: 'update', path: 'a/1', fields }) as WriteOp;
+const setOp = (data: Record<string, unknown>, merge?: boolean) =>
+  ({ kind: 'set', path: 'a/1', data, merge }) as WriteOp;
+
+describe('Firestore validation parity', () => {
+  const base = () => mk({ 'a/1': { x: 1 } });
+
+  it('rejects undefined anywhere', () => {
+    expect(() => run(mk(), setOp({ a: undefined }))).toThrow(BatchError);
+    expect(() => run(mk(), setOp({ a: { b: undefined } }))).toThrow(BatchError);
+    expect(() => run(mk(), setOp({ a: [1, undefined] }))).toThrow(BatchError);
+    expect(() => run(base(), upd({ x: undefined }))).toThrow(BatchError);
+    expect(() => run(base(), upd({ x: arrayUnion({ k: undefined }) }))).toThrow(BatchError);
+    expect(() => run(base(), upd({ x: arrayRemove(undefined) }))).toThrow(BatchError);
+    expect(() => run(base(), setOp({ x: undefined }, true))).toThrow(BatchError);
+  });
+
+  it('rejects sentinels inside arrays and sentinel items', () => {
+    for (const sent of [serverTime(), increment(1), arrayUnion(1), arrayRemove(1), deleteField()]) {
+      expect(() => run(mk(), setOp({ l: [sent] }))).toThrow(BatchError);
+      expect(() => run(base(), upd({ x: arrayUnion(sent) }))).toThrow(BatchError);
+      expect(() => run(base(), upd({ x: arrayRemove({ n: sent }) }))).toThrow(BatchError);
+    }
+  });
+
+  it('merge with an empty map replaces the field with {}', () => {
+    const s = mk({ 'a/1': { m: { a: 1 } } });
+    expect(run(s, setOp({ m: {} }, true)).get('a/1')).toEqual({ m: {} });
+  });
+
+  it('deleteField restrictions', () => {
+    expect(() => run(mk(), setOp({ a: deleteField() }))).toThrow(BatchError);
+    expect(() => run(mk(), setOp({ m: { a: deleteField() } }))).toThrow(BatchError);
+    expect(() => run(base(), upd({ m: { a: deleteField() } }))).toThrow(BatchError);
+    const s = mk({ 'a/1': { x: 1, n: 5 } });
+    expect(run(s, upd({ 'a.b': deleteField() })).get('a/1')).toEqual({ x: 1, n: 5 });
+    expect(run(s, upd({ 'n.b': deleteField() })).get('a/1')).toEqual({ x: 1, n: 5 });
+  });
+
+  it('rejects non-finite numbers and non-plain objects', () => {
+    class C {}
+    for (const bad of [NaN, Infinity, -Infinity, new Date(), new C(), new Map(), () => 1]) {
+      expect(() => run(mk(), setOp({ a: bad }))).toThrow(BatchError);
+      expect(() => run(mk(), setOp({ a: [bad] }))).toThrow(BatchError);
+      expect(() => run(base(), upd({ x: bad }))).toThrow(BatchError);
+    }
+    expect(() => run(base(), upd({ x: increment(NaN) }))).toThrow(BatchError);
+  });
+
+  it('rejects update keys overlapping by prefix', () => {
+    const s = mk({ 'a/1': { a: { y: 1 } } });
+    expect(() => run(s, upd({ a: { z: 1 }, 'a.y': 2 }))).toThrow(BatchError);
+    expect(() => run(s, upd({ 'a.y': 2, a: 1 }))).toThrow(BatchError);
+    expect(run(s, upd({ 'a.y': 2, 'a.z': 3 })).get('a/1')).toEqual({ a: { y: 2, z: 3 } });
   });
 });

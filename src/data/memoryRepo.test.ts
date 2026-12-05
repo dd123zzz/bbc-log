@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createMemoryRepo, resetMemoryRepo } from './memoryRepo.ts';
 import { BatchError } from '../lib/writes/apply.ts';
-import { arrayUnion, increment } from '../lib/writes/ops.ts';
+import { arrayRemove, arrayUnion, increment } from '../lib/writes/ops.ts';
 
 function stubStorage(): Storage & { writes: number; data: Map<string, string> } {
   const data = new Map<string, string>();
@@ -211,5 +211,75 @@ describe('memoryRepo persistence', () => {
     const storage = stubStorage();
     storage.setItem('bbc-log-demo', '{not json');
     expect(await createMemoryRepo({ storage }).getCollection('c')).toEqual({});
+  });
+});
+
+describe('memoryRepo Firestore parity', () => {
+  it('arrayRemove removes an entry after reloading from storage', async () => {
+    const storage = stubStorage();
+    const entry = { id: 'e1', n: 2, tags: ['a'] };
+    const a = createMemoryRepo({ storage });
+    await a.commit([{ kind: 'set', path: 'c/1', data: { l: [] } }]);
+    await a.commit([{ kind: 'update', path: 'c/1', fields: { l: arrayUnion(entry) } }]);
+    const b = createMemoryRepo({ storage });
+    await b.commit([
+      { kind: 'update', path: 'c/1', fields: { l: arrayRemove({ tags: ['a'], n: 2, id: 'e1' }) } },
+    ]);
+    expect(await b.getCollection('c')).toEqual({ '1': { l: [] } });
+  });
+
+  it('a throwing subscriber does not abort dispatch or reject commit', async () => {
+    const { repo } = mkRepo();
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let first = true;
+    const bad = vi.fn(() => {
+      if (!first) throw new Error('boom');
+      first = false;
+    });
+    const good = vi.fn();
+    repo.subscribeCollection('c', bad);
+    repo.subscribeCollection('c', good);
+    good.mockClear();
+    await expect(
+      repo.commit([{ kind: 'set', path: 'c/1', data: { n: 1 } }]),
+    ).resolves.toBeUndefined();
+    expect(good).toHaveBeenCalledTimes(1);
+    expect(await repo.getCollection('c')).toEqual({ '1': { n: 1 } });
+    expect(err).toHaveBeenCalled();
+    err.mockRestore();
+  });
+
+  it('storage write failure rejects the commit and leaves state unchanged', async () => {
+    const storage = stubStorage();
+    const repo = createMemoryRepo({ storage });
+    await repo.commit([{ kind: 'set', path: 'c/1', data: { n: 1 } }]);
+    const cb = vi.fn();
+    repo.subscribeCollection('c', cb);
+    cb.mockClear();
+    storage.setItem = () => {
+      throw new Error('quota');
+    };
+    await expect(repo.commit([{ kind: 'set', path: 'c/2', data: { n: 2 } }])).rejects.toThrow(
+      'quota',
+    );
+    expect(await repo.getCollection('c')).toEqual({ '1': { n: 1 } });
+    expect(cb).not.toHaveBeenCalled();
+  });
+
+  it('does not notify or persist when nothing changes', async () => {
+    const { repo, storage } = mkRepo();
+    await repo.commit([{ kind: 'set', path: 'c/1', data: { n: 1 } }]);
+    const cb = vi.fn();
+    const doc = vi.fn();
+    repo.subscribeCollection('c', cb);
+    repo.subscribeDoc('c/1', doc);
+    cb.mockClear();
+    doc.mockClear();
+    const writes = storage.writes;
+    await repo.commit([{ kind: 'delete', path: 'c/missing' }]);
+    await repo.commit([{ kind: 'set', path: 'c/1', data: { n: 1 } }]);
+    expect(cb).not.toHaveBeenCalled();
+    expect(doc).not.toHaveBeenCalled();
+    expect(storage.writes).toBe(writes);
   });
 });

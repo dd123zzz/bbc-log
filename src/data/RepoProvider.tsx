@@ -24,6 +24,7 @@ export interface Loadable<T> {
 }
 
 interface State<T> {
+  repo: Repo;
   key: string;
   data: T;
   error: Error | null;
@@ -34,13 +35,18 @@ export function useDoc<T>(path: string | null): Loadable<T | null> {
   const [state, setState] = useState<State<T | null> | null>(null);
   useEffect(() => {
     if (path === null) return;
-    return repo.subscribeDoc<T>(
+    let active = true;
+    const off = repo.subscribeDoc<T>(
       path,
-      (data) => setState({ key: path, data, error: null }),
-      (error) => setState({ key: path, data: null, error }),
+      (data) => active && setState({ repo, key: path, data, error: null }),
+      (error) => active && setState({ repo, key: path, data: null, error }),
     );
+    return () => {
+      active = false;
+      off();
+    };
   }, [repo, path]);
-  const ready = path !== null && state?.key === path;
+  const ready = path !== null && state?.repo === repo && state.key === path;
   return {
     data: ready ? state.data : null,
     loading: path !== null && !ready,
@@ -57,18 +63,25 @@ export function useCollection<T>(
   const repo = useRepo();
   const whereKey = JSON.stringify(where ?? []);
   const key = `${path}|${whereKey}`;
+  // Keep the caller's original where value; the serialized key decides when it changes.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const stableWhere = useMemo(() => where, [whereKey]);
   const [state, setState] = useState<State<Record<string, T>> | null>(null);
   useEffect(() => {
     if (path === null) return;
-    const w = JSON.parse(whereKey) as WhereClause[];
-    return repo.subscribeCollection<T>(
+    let active = true;
+    const off = repo.subscribeCollection<T>(
       path,
-      (data) => setState({ key, data, error: null }),
-      { where: w },
-      (error) => setState({ key, data: NONE as Record<string, T>, error }),
+      (data) => active && setState({ repo, key, data, error: null }),
+      { where: stableWhere },
+      (error) => active && setState({ repo, key, data: NONE as Record<string, T>, error }),
     );
-  }, [repo, path, whereKey, key]);
-  const ready = path !== null && state?.key === key;
+    return () => {
+      active = false;
+      off();
+    };
+  }, [repo, path, key, stableWhere]);
+  const ready = path !== null && state?.repo === repo && state.key === key;
   return {
     data: ready ? state.data : (NONE as Record<string, T>),
     loading: path !== null && !ready,

@@ -100,11 +100,16 @@ export function createMemoryRepo(opts: MemoryRepoOptions = {}): Repo {
     return out;
   }
 
-  function persist() {
+  function persist(state: Map<string, Doc>) {
+    storage?.setItem(storageKey, JSON.stringify(Object.fromEntries(state)));
+  }
+
+  /** Runs a subscriber; a throwing callback never aborts dispatch or rejects a commit. */
+  function runSafe(sub: Sub) {
     try {
-      storage?.setItem(storageKey, JSON.stringify(Object.fromEntries(store)));
-    } catch {
-      // Storage may be full or unavailable; in-memory state stays authoritative.
+      sub.run();
+    } catch (e) {
+      console.error('Repo subscriber threw', e);
     }
   }
 
@@ -116,9 +121,16 @@ export function createMemoryRepo(opts: MemoryRepoOptions = {}): Repo {
     async commit(ops: WriteOp[]): Promise<void> {
       const before = store;
       const next = applyOps(before, ops, now()); // throws BatchError, nothing applied
-      const touched = new Set(ops.map((o) => o.path));
+      const touched = new Set<string>();
+      for (const p of new Set(ops.map((o) => o.path))) {
+        const was = before.get(p);
+        const is = next.get(p);
+        if ((was === undefined ? '' : stableKey(was)) !== (is === undefined ? '' : stableKey(is)))
+          touched.add(p);
+      }
+      if (touched.size === 0) return;
+      persist(next); // may throw: reject the commit and keep current state
       store = next;
-      persist();
       for (const sub of [...subs]) {
         if (!subs.has(sub)) continue;
         let affected = false;
@@ -134,7 +146,7 @@ export function createMemoryRepo(opts: MemoryRepoOptions = {}): Repo {
           }
           if (affected) break;
         }
-        if (affected) sub.run();
+        if (affected) runSafe(sub);
       }
     },
 
@@ -158,7 +170,7 @@ export function createMemoryRepo(opts: MemoryRepoOptions = {}): Repo {
         },
       };
       subs.add(sub);
-      sub.run();
+      runSafe(sub);
       return () => void subs.delete(sub);
     },
 
@@ -181,7 +193,7 @@ export function createMemoryRepo(opts: MemoryRepoOptions = {}): Repo {
         run: () => cb(query(path, o?.where) as Record<string, T>, META),
       };
       subs.add(sub);
-      sub.run();
+      runSafe(sub);
       return () => void subs.delete(sub);
     },
 
