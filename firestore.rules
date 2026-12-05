@@ -8,11 +8,19 @@
 // freeze | users/{uid}/bags/{bagId} | portions.{id} | owner + validBag (id == bagId)
 // deleteEntry | users/{uid}/bags/{bagId} | consumedG, portions.{id}.consumedG or delete portions.{id} | owner + validBag (id == bagId)
 // logBrew, correctWeight, freeze, deleteEntry | users/{uid}/logs/{month} | entries, v | owner + validMonthLog
-// saveOrderOps | orders/{id} | full Order (including people) | owner + validOrder (id == doc id), ownerUid fixed on update
+// saveOrderOps | orders/{id} | full Order (including people and viewerUids) | owner + validOrder (id == doc id), ownerUid fixed on update
 // saveOrderOps | users/{uid}/bags/{bagId} | full Bag on create, grams/costCents/orderRef/name/roaster on update | owner + validBag (id == bagId)
 // saveOrderOps | users/{uid}/bags/{bagId} | delete removed order bag | owner delete
 // saveFirstPlannedOrderOps | same paths and fields as savePeopleOps + saveOrderOps | same conditions in one batch
 // recordPaymentOps, deletePaymentOps, settlePairOps | orders/{id} | payments | owner + validOrder (id == doc id), ownerUid fixed
+// createInviteOps | invites/{code} | full open Invite, no claim fields | owner + validInvite (code == doc id)
+// claimInviteOps | invites/{code} | status, claimedUid, claimedEmail | open invite, signed-in non-owner claims as self
+// approveInviteOps, rejectInviteOps | invites/{code} | status | owner decides a claimed invite
+// reopenInviteOps | invites/{code} | status, delete claimedUid and claimedEmail | owner reopens claimed, rejected, or revoked
+// cancelInviteOps | invites/{code} | delete open invite | owner delete
+// approveInviteOps, revokeAccessOps | users/{uid} | people, v | owner + validSettings
+// approveInviteOps, revokeAccessOps | orders/{id} | viewerUids, people.{personId}.uid | owner + validOrder (id == doc id), ownerUid fixed
+// revokeAccessOps | invites/{code} | status | owner revokes an approved invite
 
 rules_version = '2';
 
@@ -66,7 +74,7 @@ service cloud.firestore {
     }
 
     // Rules have no typed lists. Check every possible position up to the fixed limit.
-    function validViewerEmails(values) {
+    function validViewerUids(values) {
       return values is list && values.size() <= 20
         && missingOrString(values, 0) && missingOrString(values, 1)
         && missingOrString(values, 2) && missingOrString(values, 3)
@@ -80,13 +88,14 @@ service cloud.firestore {
         && missingOrString(values, 18) && missingOrString(values, 19);
     }
 
-    function validOrder(id, d) {
+    function validOrder(id, d, legacy) {
       return d.keys().hasOnly([
-        'id', 'ownerUid', 'viewerEmails', 'title', 'date', 'currency', 'fxRate', 'tariffPct',
+        'id', 'ownerUid', 'viewerUids', 'viewerEmails', 'title', 'date', 'currency', 'fxRate', 'tariffPct',
         'items', 'extras', 'participants', 'people', 'alloc', 'payments', 'v'
       ])
         && d.id == id && d.ownerUid is string
-        && validViewerEmails(d.viewerEmails)
+        && (('viewerUids' in d) ? validViewerUids(d.viewerUids) : (legacy && 'viewerEmails' in d))
+        && (!('viewerEmails' in d) || validViewerUids(d.viewerEmails))
         && d.title is string && d.date is string && d.currency is string
         && d.fxRate is number && d.tariffPct is number
         && d.items is list && d.extras is list && d.participants is list
@@ -97,9 +106,36 @@ service cloud.firestore {
 
     function isApprovedViewer() {
       return request.auth != null
-        && request.auth.token.email_verified == true
-        && request.auth.token.email is string
-        && request.auth.token.email.lower() in resource.data.viewerEmails;
+        && request.auth.uid in resource.data.viewerUids;
+    }
+
+    function validOpenInvite(code, d) {
+      return d.keys().hasOnly(['code', 'ownerUid', 'ownerName', 'personId', 'personName', 'status', 'createdAt', 'v'])
+        && d.code == code && code.matches('^[0-9A-HJKMNP-TV-Z]{12}$')
+        && isOwner(d.ownerUid)
+        && d.ownerName is string && d.personId is string && d.personName is string
+        && d.status == 'open' && d.createdAt is string && d.v == 1;
+    }
+
+    function isInviteClaim(before, after) {
+      return request.auth != null && request.auth.uid != before.ownerUid
+        && before.status == 'open' && after.status == 'claimed'
+        && after.claimedUid == request.auth.uid
+        && (!('claimedEmail' in after) || after.claimedEmail is string)
+        && after.diff(before).affectedKeys().hasOnly(['status', 'claimedUid', 'claimedEmail']);
+    }
+
+    function isOwnerInviteUpdate(before, after) {
+      let changed = after.diff(before).affectedKeys();
+      return isOwner(before.ownerUid) && after.ownerUid == before.ownerUid
+        && (
+          (before.status in ['claimed', 'rejected', 'revoked'] && after.status == 'open'
+            && !('claimedUid' in after) && !('claimedEmail' in after)
+            && changed.hasOnly(['status', 'claimedUid', 'claimedEmail']))
+          || (changed.hasOnly(['status'])
+            && ((before.status == 'claimed' && after.status in ['approved', 'rejected'])
+              || (before.status == 'approved' && after.status == 'revoked')))
+        );
     }
 
     match /users/{uid} {
@@ -123,10 +159,20 @@ service cloud.firestore {
 
     match /orders/{id} {
       allow read: if resource == null || isOwner(resource.data.ownerUid) || isApprovedViewer();
-      allow create: if isOwner(request.resource.data.ownerUid) && validOrder(id, request.resource.data);
+      allow create: if isOwner(request.resource.data.ownerUid)
+        && validOrder(id, request.resource.data, false);
       allow update: if isOwner(resource.data.ownerUid)
         && request.resource.data.ownerUid == resource.data.ownerUid
-        && validOrder(id, request.resource.data);
+        && validOrder(id, request.resource.data, !('viewerUids' in resource.data));
+      allow delete: if isOwner(resource.data.ownerUid);
+    }
+
+    match /invites/{code} {
+      allow get: if request.auth != null;
+      allow list: if isOwner(resource.data.ownerUid) || isOwner(resource.data.claimedUid);
+      allow create: if validOpenInvite(code, request.resource.data);
+      allow update: if isInviteClaim(resource.data, request.resource.data)
+        || isOwnerInviteUpdate(resource.data, request.resource.data);
       allow delete: if isOwner(resource.data.ownerUid);
     }
   }
