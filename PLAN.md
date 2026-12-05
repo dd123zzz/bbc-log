@@ -159,12 +159,12 @@ Write builders live in `src/lib/writes/usage.ts`. Firestore version and rules co
 **Proof:** `src/lib/splits/splits.test.ts` uses invented people A–D and hand-calculated numbers:
 - **Order 1 (USD):**
   - Coffee X: 100 g for $40, split among A, B, C, D → **25 g / $10.00** each.
-  - Coffee Y: 200 g for $30, split among A, B, C → **66.7 / 66.7 / 66.6 g**, **$10.00** each.
-  - **$12 shipping** split by grams (A and B have 91.7 g, C has 91.6 g, D has 25 g) → **A $3.67, B $3.67, C $3.66, D $1.00**, totaling exactly **$12.00**.
+  - Coffee Y: 200 g for $30, split among A, B, C → **66.7 / 66.7 / 66.6 g**. Cost follows grams (10.005 / 10.005 / 9.99, then largest remainder, ties to A): **$10.01 / $10.00 / $9.99**.
+  - **$12 shipping** split by grams (A and B have 91.7 g, C has 91.6 g, D has 25 g) → **A $3.67, B $3.67, C $3.66, D $1.00**, totaling exactly **$12.00**. Order totals: **A $23.68, B $23.67, C $23.65, D $11.00** (= $82.00).
 - **Order 2 (EUR):** €50 at a rate of 1.10 → **$55.00**; 15% tariff → **$8.25**; total **$63.25**.
 - **Override:** in a 100 g bag split among A, B, C, setting B to 50 g leaves **A 25 g, C 25 g**, and costs and extras follow the grams.
 - **Over-allocation:** grams that add up to more than the bag are rejected.
-- **Saving writes one batch:** saving Order 1 as A (me) produces **one batch** with the order doc plus **2 bag docs**. My extras are spread across my bags by grams, so the bags are **25 g at $11.00** and **66.7 g at $12.67** ($23.67 = $20 of coffee + $3.67 shipping).
+- **Saving writes one batch:** saving Order 1 as A (me) produces **one batch** with the order doc plus **2 bag docs**. My extras are spread across my bags by grams, so the bags are **25 g at $11.00** (1000 coffee + 100 extras) and **66.7 g at $12.68** (1001 coffee + 267 extras), totaling **$23.68**.
 
 ### Stage 4: Settlement
 
