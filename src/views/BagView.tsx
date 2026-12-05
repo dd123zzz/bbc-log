@@ -11,6 +11,7 @@ import {
   Sheet,
 } from '../components/index.ts';
 import { useBags, useLogs } from '../hooks/useBags.ts';
+import { useOrder } from '../hooks/useOrders.ts';
 import { useUsage } from '../hooks/useUsage.ts';
 import { formatCents, formatGrams, formatPerGram } from '../lib/format/index.ts';
 import {
@@ -25,6 +26,7 @@ import { dateKeyInZone } from '../lib/shelf/index.ts';
 import { deleteEntry } from '../lib/writes/usage.ts';
 import type { LogEntry } from '../types.ts';
 import { CorrectSheet } from './sheets/CorrectSheet.tsx';
+import { EditBagSheet } from './sheets/EditBagSheet.tsx';
 import { FreezeSheet } from './sheets/FreezeSheet.tsx';
 import { LogBrewSheet } from './sheets/LogBrewSheet.tsx';
 import { bagLabel } from './sheets/helpers.ts';
@@ -44,7 +46,8 @@ export default function BagView() {
   const { months, loading: logsLoading } = useLogs();
   const { today, apply } = useUsage();
   const bag = bags.find((b) => b.id === id);
-  const [sheet, setSheet] = useState<'brew' | 'correct' | 'freeze' | null>(null);
+  const { data: order } = useOrder(bag?.orderRef?.orderId);
+  const [sheet, setSheet] = useState<'brew' | 'correct' | 'freeze' | 'edit' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ entry: LogEntry; month: string } | null>(null);
   const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(new Set());
@@ -95,13 +98,22 @@ export default function BagView() {
       <Link to="/shelf" className="back-link">
         ‹ Shelf
       </Link>
-      <LargeTitle title={bagLabel(bag)} />
+      <LargeTitle title={bagLabel(bag)}>
+        <Button variant="secondary" onClick={() => setSheet('edit')}>
+          Edit
+        </Button>
+      </LargeTitle>
       {error && (
         <p role="alert" className="banner">
           {error}
         </p>
       )}
       <Card className="bag-summary">
+        {bag.orderRef && (
+          <Link className="bag-summary__order" to={'/orders/' + bag.orderRef.orderId}>
+            From order: {order?.title ?? (bag.distributor || 'Order')}
+          </Link>
+        )}
         <GramsBar value={left} total={bag.grams} label="Grams left" />
         <dl className="stats">
           <div>
@@ -122,7 +134,16 @@ export default function BagView() {
               {formatCents(bag.costCents)} · {formatPerGram(costPerGramCents(bag))}
             </dd>
           </div>
+          {bag.roastDate && (
+            <div>
+              <dt>Roasted</dt>
+              <dd>
+                <time dateTime={bag.roastDate}>{bag.roastDate}</time>
+              </dd>
+            </div>
+          )}
         </dl>
+        {bag.note && <p className="bag-summary__note">{bag.note}</p>}
         <RoastAgeChip days={roastAgeDays(bag, today)} />
         <div className="actions">
           <Button onClick={() => setSheet('brew')}>Log brew</Button>
@@ -207,6 +228,7 @@ export default function BagView() {
         </Sheet>
       )}
 
+      {sheet === 'edit' && <EditBagSheet bag={bag} onClose={() => setSheet(null)} />}
       {sheet === 'brew' && (
         <LogBrewSheet
           bags={[bag]}
