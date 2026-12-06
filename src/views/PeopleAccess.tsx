@@ -17,7 +17,6 @@ import type { Invite, Order, Person, Settings } from '../types.ts';
 interface PeopleAccessProps {
   person: Person;
   settings: Settings;
-  orders: Order[];
   invite?: Invite;
   ownerUid: string;
   ownerName: string;
@@ -92,7 +91,6 @@ function InviteCode({
 export default function PeopleAccess({
   person,
   settings,
-  orders,
   invite,
   ownerUid,
   ownerName,
@@ -134,6 +132,7 @@ export default function PeopleAccess({
   function revoke() {
     if (!invite) return;
     void perform(async () => {
+      const orders = await ownerOrders();
       if (window.confirm(`Revoke read access for ${person.name}?`)) {
         await repo.commit(revokeAccessOps(ownerUid, person, settings, orders, invite));
       }

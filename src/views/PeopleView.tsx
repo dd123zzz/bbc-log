@@ -232,7 +232,6 @@ export default function PeopleView() {
                   key={entry.id}
                   person={entry}
                   settings={settings}
-                  orders={orders}
                   invite={inviteForPerson(invites, entry)}
                   ownerUid={uid}
                   ownerName={ownerName}

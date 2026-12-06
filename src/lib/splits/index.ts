@@ -258,11 +258,12 @@ export function saveOrderOps(
       const person = current ?? snapshot;
       if (!person) return [];
       const { name, initials, email } = person;
-      const accountUid = opts.people ? current?.uid : snapshot?.uid;
+      const listedUid = opts.people ? current?.uid : snapshot?.uid;
+      const grant = listedUid ? opts.access?.grants?.[listedUid] : undefined;
+      const accountUid = !opts.access || grant?.personId === id ? listedUid : undefined;
       if (id !== meId && accountUid && accountUid !== uid && accountUid !== order.ownerUid) {
-        const grant = opts.access?.grants?.[accountUid];
-        if (grant?.personId === id) viewerGrants.add(String(grant.revision));
-        if (!opts.access || grant?.personId === id) viewerUids.add(accountUid);
+        viewerUids.add(accountUid);
+        if (grant) viewerGrants.add(String(grant.revision));
       }
       return [
         [

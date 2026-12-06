@@ -92,6 +92,8 @@ it('uses a current access revision on both new and edited orders and drops stale
   expect(current).toMatchObject({
     data: { accessRevision: 2, editRevision: 4, viewerUids: [], viewerGrants: [] },
   });
+  if (current.kind !== 'set') throw new Error('Expected a full order save');
+  expect(current.data.people).not.toHaveProperty('b.uid');
   const oldPeople = savePeopleOps(order.ownerUid, people, 'a', 1)[0];
   expect(oldPeople).toMatchObject({ data: { directory: { accessRevision: 1 } } });
   const directory = peopleWithGrants({ ...DEFAULT_SETTINGS, people, ...after });

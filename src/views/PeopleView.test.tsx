@@ -161,6 +161,17 @@ it('invites, approves, and revokes access in one commit per action', async () =>
   expect((await repo.getCollection<Order>('orders')).O1.viewerUids).toEqual(['uid-b']);
 
   commit.mockClear();
+  const lookup = vi
+    .spyOn(repo, 'getCollection')
+    .mockRejectedValueOnce(new Error('Connect to the internet to check existing data.'));
+  fireEvent.click(screen.getByRole('button', { name: 'Revoke access' }));
+  expect(await screen.findByText('Connect to the internet to check existing data.')).toBeTruthy();
+  expect(lookup).toHaveBeenCalledWith('orders', { where: [['ownerUid', '==', 'demo']] });
+  expect(confirm).toHaveBeenCalledTimes(1);
+  expect(commit).not.toHaveBeenCalled();
+  expect(screen.getByText('Approved · bee@example.com')).toBeTruthy();
+  expect((await repo.getCollection<Settings>('users')).demo.grants?.['uid-b']).toBeDefined();
+
   fireEvent.click(screen.getByRole('button', { name: 'Revoke access' }));
   expect(await screen.findByText('No access')).toBeTruthy();
   expect(confirm).toHaveBeenLastCalledWith('Revoke read access for Bee?');
