@@ -30,7 +30,7 @@ const people = ['A', 'B', 'C', 'D'];
 const order1: Order = {
   id: 'order-1',
   ownerUid: 'u',
-  viewerEmails: [],
+  viewerUids: [],
   title: 'Coffee order',
   date: '2026-12-04',
   currency: 'USD',
@@ -199,12 +199,21 @@ describe('splits', () => {
     expect(bags.reduce((sum, bag) => sum + bag.costCents, 0)).toBe(2368);
     const ops = saveOrderOps('u', order1, 'A', { ...opts, existingBags: [] });
     expect(ops).toEqual([
-      { kind: 'set', path: 'orders/order-1', data: order1 },
+      {
+        kind: 'set',
+        path: 'orders/order-1',
+        data: { ...order1, viewerGrants: [], accessRevision: 0, editRevision: 1 },
+      },
       { kind: 'set', path: 'users/u/bags/bag-X', data: bags[0], merge: true },
       { kind: 'set', path: 'users/u/bags/bag-Y', data: bags[1], merge: true },
     ]);
     const store = applyOps(new Map(), ops, '2026-12-04T12:00:00Z');
-    expect(store.get('orders/order-1')).toEqual(order1);
+    expect(store.get('orders/order-1')).toEqual({
+      ...order1,
+      viewerGrants: [],
+      accessRevision: 0,
+      editRevision: 1,
+    });
     expect(store.get('users/u/bags/bag-X')).toEqual(bags[0]);
     expect(store.get('users/u/bags/bag-Y')).toEqual(bags[1]);
   });
@@ -411,11 +420,44 @@ describe('saving an existing order', () => {
   });
 });
 
-it('normalizes and de-duplicates order viewer emails', () => {
-  const order = { ...order1, viewerEmails: ['Friend@EXAMPLE.com', 'friend@example.com'] };
-  const [write] = saveOrderOps('u', order, 'A', { newBagId: (id) => id, existingBags: [] });
-  expect(write).toMatchObject({ kind: 'set', data: { viewerEmails: ['friend@example.com'] } });
-  expect(order.viewerEmails).toEqual(['Friend@EXAMPLE.com', 'friend@example.com']);
+it('grants access to linked participants and drops legacy viewer emails when re-saving', () => {
+  const order = { ...order1, viewerUids: ['old-uid'], viewerEmails: ['legacy@example.com'] };
+  const [write] = saveOrderOps('u', order, 'A', {
+    newBagId: (id) => id,
+    existingBags: [],
+    people: [
+      { id: 'A', name: 'Me', initials: 'ME', uid: 'u' },
+      { id: 'B', name: 'B', initials: 'B', uid: 'uid-b' },
+      { id: 'C', name: 'C', initials: 'C', email: 'c@example.com' },
+      { id: 'E', name: 'E', initials: 'E', uid: 'uid-e' },
+    ],
+  });
+  expect(write).toMatchObject({ kind: 'set', data: { viewerUids: ['uid-b'] } });
+  expect(write.kind === 'set' && write.data).not.toHaveProperty('viewerEmails');
+  expect(order.viewerUids).toEqual(['old-uid']);
+});
+
+it('snapshots current participant names, initials and emails, and keeps a removed person’s name', () => {
+  const order = {
+    ...order1,
+    people: { A: { name: 'Old A', initials: 'OA' }, C: { name: 'Removed C', initials: 'RC' } },
+  };
+  const [write] = saveOrderOps('u', order, 'A', {
+    newBagId: (id) => id,
+    existingBags: [],
+    people: [
+      { id: 'A', name: 'New A', initials: 'NA', email: 'a@example.com' },
+      { id: 'B', name: 'B', initials: 'BB' },
+      { id: 'D', name: 'D', initials: 'DD' },
+      { id: 'other', name: 'Other', initials: 'O' },
+    ],
+  });
+  expect(write.kind === 'set' && write.data.people).toEqual({
+    A: { name: 'New A', initials: 'NA', email: 'a@example.com' },
+    B: { name: 'B', initials: 'BB' },
+    C: { name: 'Removed C', initials: 'RC' },
+    D: { name: 'D', initials: 'DD' },
+  });
 });
 
 it('rejects duplicate existing bags for one order item', () => {

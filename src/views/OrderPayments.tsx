@@ -27,7 +27,7 @@ export function OrderPayments({
   const [to, setTo] = useState('seller');
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState<string | null>(null);
-  const name = (id: string) => names.get(id) ?? id;
+  const name = (id: string) => names.get(id) ?? 'Unknown';
   const recipient = (id: string) => (id === 'seller' ? 'Seller' : name(id));
   const selectedPayment =
     dialog?.kind === 'delete'
@@ -49,7 +49,7 @@ export function OrderPayments({
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!dialog) return;
+    if (!editable || !dialog) return;
     void commit(
       ({ today, newId }) => {
         if (dialog.kind === 'delete') {

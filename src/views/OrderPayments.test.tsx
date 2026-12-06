@@ -7,11 +7,12 @@ import { RepoProvider } from '../data/RepoProvider.tsx';
 import { createMemoryRepo } from '../data/memoryRepo.ts';
 import { makeUsageCtx } from '../hooks/useUsage.ts';
 import { o2 } from '../lib/settle/settleFixtures.ts';
+import type { Payment } from '../types.ts';
 import { savePeopleOps } from '../lib/writes/settings.ts';
 
 afterEach(cleanup);
 
-async function renderOrder() {
+async function renderOrder(payments: Payment[] = []) {
   const repo = createMemoryRepo({ storage: null });
   await repo.commit([
     ...savePeopleOps(
@@ -22,7 +23,7 @@ async function renderOrder() {
       ],
       'A',
     ),
-    { kind: 'set', path: 'orders/O2', data: { ...o2, payments: [] } },
+    { kind: 'set', path: 'orders/O2', data: { ...o2, payments } },
   ]);
   window.history.replaceState(null, '', '#/orders/O2');
   render(
@@ -99,4 +100,20 @@ it('clears errors on edits and prevents another save while the payment is pendin
     release();
   });
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+});
+
+it('explains the payment limit in the dialog before queuing a write', async () => {
+  const payments = Array.from({ length: 500 }, (_, id) => ({
+    ...o2.payments[0],
+    id: 'paid-' + id,
+    amountCents: 1,
+  }));
+  const repo = await renderOrder(payments);
+  const commit = vi.spyOn(repo, 'commit');
+  fireEvent.click(screen.getByRole('button', { name: 'Record payment' }));
+  const form = within(screen.getByRole('dialog', { name: 'Record payment' }));
+  fireEvent.change(form.getByLabelText('Amount ($)'), { target: { value: '20' } });
+  fireEvent.click(form.getByRole('button', { name: 'Save' }));
+  expect((await form.findByRole('alert')).textContent).toMatch(/500 payments.*Remove a payment/);
+  expect(commit).not.toHaveBeenCalled();
 });

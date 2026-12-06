@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useContext, useMemo, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { isDemo } from '../data/demo.ts';
 
 export interface AuthUser {
@@ -8,11 +8,22 @@ export interface AuthUser {
   displayName: string;
 }
 
-export interface AuthContextValue {
+interface AuthActions {
+  signIn(email: string, password: string): Promise<void>;
+  createAccount(email: string, password: string): Promise<void>;
+  resetPassword(email: string): Promise<void>;
+  signOut(): Promise<void>;
+}
+
+export interface AuthBackend extends AuthActions {
+  subscribe(cb: (user: AuthUser | null) => void, onError: (error: Error) => void): () => void;
+}
+
+export interface AuthContextValue extends AuthActions {
   user: AuthUser | null;
   loading: boolean;
-  signIn(): Promise<void>;
-  signOut(): Promise<void>;
+  demo: boolean;
+  error: string | null;
 }
 
 export const DEMO_USER: AuthUser = {
@@ -21,21 +32,52 @@ export const DEMO_USER: AuthUser = {
   displayName: 'Demo',
 };
 
+const inactiveActions: AuthActions = {
+  signIn: async () => {},
+  createAccount: async () => {},
+  resetPassword: async () => {},
+  signOut: async () => {},
+};
+
+export const PASSWORD_RESET_MESSAGE = 'If an account exists for that email, we sent a reset link.';
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children, demo = isDemo }: { children: ReactNode; demo?: boolean }) {
-  // Stage 6 will load Firebase auth here via dynamic import (never in demo mode).
-  const value = useMemo<AuthContextValue>(
-    () => ({
-      user: demo ? DEMO_USER : null,
-      loading: false,
-      signIn: async () => {
-        if (!demo) throw new Error('Sign-in arrives in Stage 6');
-      },
-      signOut: async () => {},
-    }),
-    [demo],
+  const [session, setSession] = useState<{ user: AuthUser | null; actions: AuthActions } | null>(
+    null,
   );
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (demo) return;
+    let active = true;
+    let unsubscribe: (() => void) | undefined;
+    const fail = (cause: unknown) => {
+      if (active) setError(cause instanceof Error ? cause.message : 'Could not start sign-in.');
+    };
+
+    void Promise.all([import('../firebase.ts'), import('./firebaseAuth.ts')])
+      .then(([{ getFirebase, reloadApp }, { createFirebaseAuth }]) => {
+        if (!active) return;
+        const { auth, db } = getFirebase();
+        const { subscribe, ...actions } = createFirebaseAuth(auth, db, reloadApp);
+        unsubscribe = subscribe((user) => {
+          if (active) setSession({ user, actions });
+        }, fail);
+      })
+      .catch(fail);
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, [demo]);
+
+  const value: AuthContextValue = {
+    ...(demo ? inactiveActions : (session?.actions ?? inactiveActions)),
+    user: demo ? DEMO_USER : (session?.user ?? null),
+    loading: !demo && !session && !error,
+    demo,
+    error: demo ? null : error,
+  };
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

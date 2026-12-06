@@ -29,7 +29,7 @@ function makeOrder(
   return {
     id,
     ownerUid: 'u',
-    viewerEmails: [],
+    viewerUids: [],
     title: 'Coffee order',
     date,
     currency: 'USD',

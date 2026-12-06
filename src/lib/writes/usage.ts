@@ -10,6 +10,7 @@ export interface UsageCtx {
   today: DateKey;
   nowIso: string;
   newId: () => string;
+  monthEntryCount?: number;
 }
 
 export class UsageError extends Error {
@@ -18,6 +19,8 @@ export class UsageError extends Error {
     this.name = 'UsageError';
   }
 }
+
+export const MAX_MONTH_ENTRIES = 2000;
 
 const r1 = (x: number): number => Math.round(x * 10) / 10;
 
@@ -36,15 +39,20 @@ function withOptional(e: LogEntry, portionId?: string, note?: string): LogEntry 
   return e;
 }
 
-function ops(
-  ctx: UsageCtx,
-  bag: Bag,
-  month: MonthKey,
-  logData: unknown,
-  fields: Record<string, unknown>,
-): WriteOp[] {
+function ops(ctx: UsageCtx, bag: Bag, entry: LogEntry, fields: Record<string, unknown>): WriteOp[] {
+  const month = monthKeyOf(ctx.today);
+  if ((ctx.monthEntryCount ?? 0) >= MAX_MONTH_ENTRIES) {
+    throw new UsageError(
+      `The ${month} usage log is full (2,000 entries). Delete an entry from that month before logging more.`,
+    );
+  }
   return [
-    { kind: 'set', path: logPath(ctx.uid, month), merge: true, data: { entries: logData, v: 1 } },
+    {
+      kind: 'set',
+      path: logPath(ctx.uid, month),
+      merge: true,
+      data: { entries: arrayUnion(entry), v: 1 },
+    },
     { kind: 'update', path: bagPath(ctx.uid, bag.id), fields },
   ];
 }
@@ -72,7 +80,7 @@ export function logBrew(
     if (g > r1(p.grams - p.consumedG)) throw new UsageError('Not enough coffee in that portion');
   }
   const entry = withOptional(entryBase(ctx, bag, 'brew', g), input.portionId, input.note);
-  return ops(ctx, bag, monthKeyOf(ctx.today), arrayUnion(entry), {
+  return ops(ctx, bag, entry, {
     [counterKey(input.portionId)]: increment(g),
     lastDoseG: g,
   });
@@ -101,7 +109,7 @@ export function correctWeight(
   const delta = r1(remaining - m);
   if (delta === 0) return [];
   const entry = withOptional(entryBase(ctx, bag, 'correct', delta), input.portionId, input.note);
-  return ops(ctx, bag, monthKeyOf(ctx.today), arrayUnion(entry), {
+  return ops(ctx, bag, entry, {
     [counterKey(input.portionId)]: increment(delta),
   });
 }
@@ -118,7 +126,7 @@ export function freeze(ctx: UsageCtx, bag: Bag, input: { portions: Grams[] }): W
   ids.forEach((id, i) => {
     fields[`portions.${id}`] = { grams: grams[i], consumedG: 0, frozenOn: ctx.today };
   });
-  return ops(ctx, bag, monthKeyOf(ctx.today), arrayUnion(entry), fields);
+  return ops(ctx, bag, entry, fields);
 }
 
 /**

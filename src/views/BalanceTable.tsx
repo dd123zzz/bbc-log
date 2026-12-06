@@ -27,7 +27,7 @@ export function BalanceTable({
             const net = Object.hasOwn(nets, id) ? nets[id] : 0;
             return (
               <tr key={id}>
-                <th scope="row">{names.get(id) ?? id}</th>
+                <th scope="row">{names.get(id) ?? 'Unknown'}</th>
                 <td data-net={Math.sign(net)}>
                   {net > 0
                     ? '+' + formatCents(net) + ' owed'

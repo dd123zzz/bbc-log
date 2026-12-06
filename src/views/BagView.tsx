@@ -44,7 +44,7 @@ export default function BagView() {
   const { id = '' } = useParams();
   const { bags, loading } = useBags();
   const { months, loading: logsLoading } = useLogs();
-  const { today, apply } = useUsage();
+  const { today, apply } = useUsage({ append: false });
   const bag = bags.find((b) => b.id === id);
   const { data: order } = useOrder(bag?.orderRef?.orderId);
   const [sheet, setSheet] = useState<'brew' | 'correct' | 'freeze' | 'edit' | null>(null);

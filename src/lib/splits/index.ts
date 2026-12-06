@@ -1,5 +1,7 @@
 import type { WriteOp } from '../../data/repo.ts';
-import type { Bag, Cents, Grams, Order, OrderItem } from '../../types.ts';
+import type { Bag, Cents, Grams, Order, OrderItem, Person, Settings } from '../../types.ts';
+import { MAX_ORDER_VIEWERS, viewerLimitMessage } from '../access/grants.ts';
+import { paymentLimitMessage, MAX_ORDER_PAYMENTS } from '../settle/paymentLimit.ts';
 import { monthKeyOf } from '../dates/index.ts';
 import { bagPath } from '../writes/paths.ts';
 import { largestRemainder } from './largestRemainder.ts';
@@ -25,6 +27,18 @@ interface BagOptions {
 
 interface SaveOrderOptions extends BagOptions {
   existingBags: Bag[];
+  people?: readonly Person[];
+  access?: Pick<Settings, 'accessRevision' | 'grants'>;
+}
+
+export function orderPeople(order: Order, settingsPeople: readonly Person[]): Person[] {
+  const byId = new Map(settingsPeople.map((person) => [person.id, person]));
+  return order.participants.map((id) => {
+    const snapshot = order.people && Object.hasOwn(order.people, id) ? order.people[id] : undefined;
+    return snapshot
+      ? { ...snapshot, id }
+      : (byId.get(id) ?? { id, name: 'Unknown', initials: '?' });
+  });
 }
 
 const tenths = (grams: Grams): number => Math.round(grams * 10);
@@ -223,6 +237,9 @@ export function saveOrderOps(
   opts: SaveOrderOptions,
 ): WriteOp[] {
   validateOrder(order);
+  if (order.payments.length > MAX_ORDER_PAYMENTS) {
+    throw new SplitError(paymentLimitMessage(order.title));
+  }
   const existing = new Map<string, Bag>();
   for (const bag of opts.existingBags) {
     const ref = bag.orderRef;
@@ -230,9 +247,53 @@ export function saveOrderOps(
     if (existing.has(ref.itemId)) throw new SplitError('Duplicate bags for item ' + ref.itemId);
     existing.set(ref.itemId, bag);
   }
-  const viewerEmails = [...new Set(order.viewerEmails.map((email) => email.trim().toLowerCase()))];
+  const viewerUids = new Set<string>();
+  const viewerGrants = new Set<string>();
+  const currentPeople = new Map(opts.people?.map((person) => [person.id, person]));
+  const people = Object.fromEntries(
+    order.participants.flatMap((id) => {
+      const snapshot =
+        order.people && Object.hasOwn(order.people, id) ? order.people[id] : undefined;
+      const current = currentPeople.get(id);
+      const person = current ?? snapshot;
+      if (!person) return [];
+      const { name, initials, email } = person;
+      const listedUid = opts.people ? current?.uid : snapshot?.uid;
+      const grant = listedUid ? opts.access?.grants?.[listedUid] : undefined;
+      const accountUid = !opts.access || grant?.personId === id ? listedUid : undefined;
+      if (id !== meId && accountUid && accountUid !== uid && accountUid !== order.ownerUid) {
+        viewerUids.add(accountUid);
+        if (grant) viewerGrants.add(String(grant.revision));
+      }
+      return [
+        [
+          id,
+          {
+            name,
+            initials,
+            ...(email === undefined ? {} : { email }),
+            ...(accountUid === undefined ? {} : { uid: accountUid }),
+          },
+        ],
+      ];
+    }),
+  );
+  if (viewerUids.size > MAX_ORDER_VIEWERS) throw new SplitError(viewerLimitMessage(order.title));
+  const data = { ...order } as Order & { viewerEmails?: unknown };
+  delete data.viewerEmails;
   const ops: WriteOp[] = [
-    { kind: 'set', path: 'orders/' + order.id, data: { ...order, viewerEmails } },
+    {
+      kind: 'set',
+      path: 'orders/' + order.id,
+      data: {
+        ...data,
+        viewerUids: [...viewerUids],
+        viewerGrants: [...viewerGrants],
+        accessRevision: opts.access?.accessRevision ?? 0,
+        editRevision: (order.editRevision ?? 0) + 1,
+        ...(opts.people || order.people ? { people } : {}),
+      },
+    },
   ];
   const bags = myBags(order, meId, {
     newBagId: (itemId) => existing.get(itemId)?.id ?? opts.newBagId(itemId),

@@ -202,3 +202,72 @@ textarea.field__input {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+@media (max-width: 390px) {
+  .settings-card .list-row:has(.segmented) {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .settings-card .segmented {
+    flex: 1 0 100%;
+  }
+}
+
+.settings-email {
+  overflow-wrap: anywhere;
+}
+
+.settings-account-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.person-access {
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+  padding-block: 8px;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.person-access p,
+.join-ledger__status {
+  color: var(--text-2);
+  font-size: var(--fs-footnote);
+}
+
+.person-access__actions {
+  justify-content: end;
+  flex-wrap: wrap;
+}
+
+.invite-code {
+  color: var(--text-1);
+  font-size: var(--fs-title);
+  font-weight: 600;
+  user-select: all;
+}
+
+.join-ledger {
+  align-items: start;
+  padding-block: 12px;
+}
+
+.join-ledger__form,
+.join-ledger__status {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+@media (max-width: 480px) {
+  .list-row:has(.person-access) {
+    flex-wrap: wrap;
+  }
+
+  .person-access {
+    flex-basis: 100%;
+  }
+}

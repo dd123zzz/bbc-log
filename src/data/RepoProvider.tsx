@@ -1,13 +1,32 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { isDemo } from './demo.ts';
 import { createMemoryRepo } from './memoryRepo.ts';
 import type { Repo, WhereClause } from './repo.ts';
 
 const RepoContext = createContext<Repo | null>(null);
 
 export function RepoProvider({ children, repo: provided }: { children: ReactNode; repo?: Repo }) {
-  // Until Stage 6 the only backend is the in-memory/localStorage repo.
-  const repo = useMemo(() => provided ?? createMemoryRepo(), [provided]);
+  const localRepo = useMemo(() => provided ?? (isDemo ? createMemoryRepo() : null), [provided]);
+  const [remoteRepo, setRemoteRepo] = useState<Repo | null>(null);
+  const [error, setError] = useState<Error | null>(null);
+  useEffect(() => {
+    if (localRepo) return;
+    let active = true;
+    void Promise.all([import('../firebase.ts'), import('./firestoreRepo.ts')])
+      .then(([{ getFirebase }, { createFirestoreRepo }]) => {
+        if (active) setRemoteRepo(createFirestoreRepo(getFirebase().db));
+      })
+      .catch((cause: unknown) => {
+        if (active) setError(cause instanceof Error ? cause : new Error(String(cause)));
+      });
+    return () => {
+      active = false;
+    };
+  }, [localRepo]);
+  const repo = localRepo ?? remoteRepo;
+  if (!repo)
+    return error ? <p role="alert">Could not open data: {error.message}</p> : <p>Loading…</p>;
   return <RepoContext.Provider value={repo}>{children}</RepoContext.Provider>;
 }
 

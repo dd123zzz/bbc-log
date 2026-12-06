@@ -143,7 +143,7 @@ describe('Import', () => {
     fireEvent.change(screen.getByLabelText('Pasted data'), { target: { value: csv } });
     expect(screen.getByText('150.0 g')).toBeTruthy();
     expect(screen.getByText('$15.00')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Import 2 bags' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Import 2 bags' }));
     expect((await screen.findByRole('status')).textContent).toMatch(/Imported 2 bags/);
     expect(Object.keys(await repo.getCollection('users/demo/bags'))).toHaveLength(2);
   });
@@ -217,7 +217,7 @@ it('edits an order bag in one update and links to the current order title', asyn
   const order: Order = {
     id: 'order-1',
     ownerUid: 'demo',
-    viewerEmails: [],
+    viewerUids: [],
     title: 'Current title',
     date: '2026-12-04',
     currency: 'USD',
@@ -253,4 +253,37 @@ it('edits an order bag in one update and links to the current order title', asyn
   expect(screen.getByText('2026-11-30')).toBeTruthy();
   expect(screen.getByText('Use for espresso')).toBeTruthy();
   expect(await repo.getCollection('users/demo/logs')).toEqual({});
+});
+
+it('shows the current month limit for shelf quick-repeat before queuing brew or bag writes', async () => {
+  const repo = await seeded(bag('Alpha', { lastDoseG: 18 }));
+  const today = dateKeyInZone(new Date(), 'America/Los_Angeles');
+  const month = today.slice(0, 7);
+  await repo.commit([
+    {
+      kind: 'set',
+      path: 'users/demo/logs/' + month,
+      data: {
+        v: 1,
+        entries: Array.from({ length: 2000 }, (_, id) => ({
+          id: String(id),
+          bagId: 'Alpha',
+          at: today + 'T12:00:00Z',
+          kind: 'brew',
+          grams: 1,
+        })),
+      },
+    },
+  ]);
+  const subscribe = vi.spyOn(repo, 'subscribeDoc');
+  const commit = vi.spyOn(repo, 'commit');
+  renderAt(repo, '/shelf');
+  await screen.findByText('Datura Alpha');
+  fireEvent.click(screen.getByRole('button', { name: 'Log brew' }));
+  await waitFor(() =>
+    expect(subscribe.mock.calls.some(([path]) => path === 'users/demo/logs/' + month)).toBe(true),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Repeat 18 g' }));
+  expect(await screen.findByText(/usage log is full/)).toBeTruthy();
+  expect(commit).not.toHaveBeenCalled();
 });

@@ -1,7 +1,7 @@
 import { useState, type ComponentProps, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Button, Card, LargeTitle } from '../components/index.ts';
-import { useRepo } from '../data/RepoProvider.tsx';
+import { useCollection, useRepo } from '../data/RepoProvider.tsx';
 import { useBags, useUid } from '../hooks/useBags.ts';
 import { useOrder } from '../hooks/useOrders.ts';
 import { usePeopleSetup } from '../hooks/usePeople.ts';
@@ -18,7 +18,7 @@ import {
 import { saveFirstPlannedOrderOps } from '../lib/planner/save.ts';
 import { overrideAlloc, personShares, saveOrderOps } from '../lib/splits/index.ts';
 import { ensureSelf } from '../lib/writes/settings.ts';
-import type { Bag, Order, Person } from '../types.ts';
+import type { Bag, Order, Person, Settings } from '../types.ts';
 import { OrderSharesTable } from './OrderSharesTable.tsx';
 import { ErrorText, Field } from './sheets/fields.tsx';
 import './views.css';
@@ -172,14 +172,18 @@ function AllocationGrid({
 function Editor({
   original,
   initialOrder,
+  planAlreadySaved,
   setupPeople,
+  access,
   people,
   selfId,
   bags,
 }: {
   original: Order | null;
   initialOrder: Order | null;
+  planAlreadySaved: boolean;
   setupPeople: boolean;
+  access: Pick<Settings, 'accessRevision' | 'grants'>;
   people: Person[];
   selfId: string;
   bags: Bag[];
@@ -200,7 +204,7 @@ function Editor({
         : (initialOrder ?? {
             id: '',
             ownerUid: uid,
-            viewerEmails: [],
+            viewerUids: [],
             title: '',
             date: today,
             currency: 'USD',
@@ -328,20 +332,17 @@ function Editor({
     try {
       const { newId } = makeUsageCtx(uid);
       const id = original?.id ?? initialOrder?.id ?? newId();
-      const viewerEmails = people.flatMap((person) =>
-        person.id !== selfId && person.email && order.participants.includes(person.id)
-          ? [person.email]
-          : [],
-      );
       const orderToSave = {
         ...order,
         id,
-        viewerEmails,
         payments: original?.payments ?? order.payments,
+        ...(original?.people ? { people: original.people } : {}),
       };
       const options = {
         newBagId: newId,
         existingBags: bags.filter((bag) => bag.orderRef?.orderId === id),
+        people,
+        access,
       };
       await repo.commit(
         setupPeople
@@ -361,6 +362,9 @@ function Editor({
         {original ? '‹ Order' : '‹ Orders'}
       </Link>
       <LargeTitle title={original ? 'Edit order' : 'New order'} />
+      {planAlreadySaved && (
+        <p className="hint">This plan was already saved. Start a new order below.</p>
+      )}
       <form noValidate onSubmit={(event) => void save(event)}>
         <Card className="form-card">
           <OrderInput label="Title" value={draft.title} onChange={(title) => patch({ title })} />
@@ -525,13 +529,33 @@ export default function OrderEditorView() {
   const uid = useUid();
   const { state } = useLocation();
   const plannedOrder = (state as { plannedOrder?: Order } | null)?.plannedOrder;
-  const initialOrder = !id && plannedOrder?.ownerUid === uid ? plannedOrder : null;
-  const { settings, loading: peopleLoading, error: peopleError } = usePeopleSetup(!initialOrder);
+  const candidate = !id && plannedOrder?.ownerUid === uid ? plannedOrder : null;
+  const {
+    data: matches,
+    loading: planLoading,
+    error: planError,
+  } = useCollection<Order>(
+    candidate ? 'orders' : null,
+    candidate
+      ? [
+          ['ownerUid', '==', uid],
+          ['__id', '==', candidate.id],
+        ]
+      : undefined,
+  );
+  const planAlreadySaved = !!candidate && Object.hasOwn(matches, candidate.id);
+  const initialOrder = planAlreadySaved ? null : candidate;
   const { data: order, loading: orderLoading, error: orderError } = useOrder(id);
-  const { bags, loading: bagsLoading, error: bagsError } = useBags();
-  const error = orderError?.message ?? (id ? bagsError?.message : null) ?? peopleError;
-  const loading = peopleLoading || orderLoading || (id && bagsLoading);
   const found = !id || order?.ownerUid === uid;
+  const {
+    settings,
+    loading: peopleLoading,
+    error: peopleError,
+  } = usePeopleSetup(!initialOrder && found);
+  const { bags, loading: bagsLoading, error: bagsError } = useBags();
+  const error =
+    planError?.message ?? orderError?.message ?? (id ? bagsError?.message : null) ?? peopleError;
+  const loading = planLoading || peopleLoading || orderLoading || (id && bagsLoading);
 
   const setupPeople = !!initialOrder && !settings.selfId;
   const readyPeople = setupPeople
@@ -543,7 +567,9 @@ export default function OrderEditorView() {
         key={id ?? initialOrder?.id ?? 'new'}
         original={order}
         initialOrder={initialOrder}
+        planAlreadySaved={planAlreadySaved}
         setupPeople={setupPeople}
+        access={readyPeople}
         people={readyPeople.people}
         selfId={readyPeople.selfId}
         bags={bags}

@@ -8,6 +8,7 @@ export interface Person {
   name: string;
   initials: string;
   email?: string;
+  uid?: string;
 }
 
 export interface Portion {
@@ -54,6 +55,9 @@ export type ThemePref = 'system' | 'light' | 'dark';
 export interface Settings {
   people: Person[];
   selfId?: string;
+  directory?: { people: Person[]; selfId: string; accessRevision: number };
+  grants?: Record<string, { personId: string; revision: number }>;
+  accessRevision?: number;
   rollingMonths: number;
   theme: ThemePref;
   v: 1;
@@ -92,7 +96,11 @@ export interface Payment {
 export interface Order {
   id: string;
   ownerUid: string;
-  viewerEmails: string[];
+  viewerUids: string[];
+  /** Searchable grant revisions, scoped to ownerUid. */
+  viewerGrants?: string[];
+  accessRevision?: number;
+  editRevision?: number;
   title: string;
   date: DateKey;
   currency: string;
@@ -103,8 +111,28 @@ export interface Order {
   extras: OrderExtra[];
   /** Person IDs in display order. */
   participants: string[];
+  people?: Record<string, { name: string; initials: string; email?: string; uid?: string }>;
   /** Grams by item ID and then person ID. */
   alloc: Record<string, Record<string, Grams>>;
   payments: Payment[];
+  v: 1;
+}
+
+export type InviteStatus = 'open' | 'claimed' | 'approved' | 'rejected' | 'revoked';
+
+export interface Invite {
+  code: string;
+  ownerUid: string;
+  ownerName: string;
+  personId: string;
+  personName: string;
+  status: InviteStatus;
+  createdAt: string;
+  claimedUid?: string;
+  /** Display only. */
+  claimedEmail?: string;
+  /** Present after a claim that matched the account email in the rules. */
+  claimVersion?: number;
+  approvedRevision?: number;
   v: 1;
 }

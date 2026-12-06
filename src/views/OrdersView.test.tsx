@@ -26,7 +26,7 @@ it('lists newest orders first and opens the EUR order cost breakdown', async () 
   const order: Order = {
     id: 'euro',
     ownerUid: 'demo',
-    viewerEmails: [],
+    viewerUids: [],
     title: 'European order',
     date: '2026-12-04',
     currency: 'EUR',
@@ -98,7 +98,7 @@ it('shows a fallback row for a corrupt order in the list and detail', async () =
         extras: [],
         payments: [],
         alloc: {},
-        viewerEmails: [],
+        viewerUids: [],
         v: 1,
       },
     },

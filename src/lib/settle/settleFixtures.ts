@@ -23,7 +23,7 @@ export function paidOrder(
     date,
     title: id,
     ownerUid: 'demo',
-    viewerEmails: [],
+    viewerUids: [],
     v: 1,
     currency: 'USD',
     fxRate: 1,

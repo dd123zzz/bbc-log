@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import App from '../App.tsx';
 import { AuthProvider } from '../auth/AuthProvider.tsx';
 import { RepoProvider } from '../data/RepoProvider.tsx';
 import { createMemoryRepo } from '../data/memoryRepo.ts';
 import type { Repo } from '../data/repo.ts';
+import { planToOrder } from '../lib/planner/index.ts';
 import { equalAlloc, saveOrderOps } from '../lib/splits/index.ts';
 import { savePeopleOps } from '../lib/writes/settings.ts';
 import type { Bag, Order, OrderItem, Person } from '../types.ts';
@@ -14,19 +15,32 @@ afterEach(cleanup);
 
 const people: Person[] = [
   { id: 'A', name: 'A', initials: 'AA', email: 'owner@example.com' },
-  { id: 'B', name: 'B', initials: 'BB', email: 'b@example.com' },
+  { id: 'B', name: 'B', initials: 'BB', email: 'b@example.com', uid: 'uid-b' },
   { id: 'C', name: 'C', initials: 'CC' },
-  { id: 'D', name: 'D', initials: 'DD', email: 'd@example.com' },
+  { id: 'D', name: 'D', initials: 'DD', email: 'd@example.com', uid: 'uid-d' },
 ];
 
 async function seeded() {
   const repo = createMemoryRepo({ storage: null });
-  await repo.commit(savePeopleOps('demo', people, 'A'));
+  await repo.commit([
+    ...savePeopleOps('demo', people, 'A'),
+    {
+      kind: 'update',
+      path: 'users/demo',
+      fields: {
+        accessRevision: 2,
+        grants: {
+          'uid-b': { personId: 'B', revision: 1 },
+          'uid-d': { personId: 'D', revision: 2 },
+        },
+      },
+    },
+  ]);
   return repo;
 }
 
-function renderAt(repo: Repo, path: string) {
-  window.history.replaceState(null, '', '#' + path);
+function renderAt(repo: Repo, path: string, state: unknown = null) {
+  window.history.replaceState({ usr: state }, '', '#' + path);
   render(
     <AuthProvider demo>
       <RepoProvider repo={repo}>
@@ -35,6 +49,28 @@ function renderAt(repo: Repo, path: string) {
     </AuthProvider>,
   );
 }
+
+it('opens a blank order with a hint when a plan from router state already exists', async () => {
+  const repo = await seeded();
+  const plannedOrder = planToOrder(
+    { coffees: [], people: 1 },
+    {
+      id: 'already-saved',
+      title: 'Old plan',
+      date: '2026-12-04',
+      ownerUid: 'demo',
+      participants: ['A'],
+      newItemId: () => 'item',
+    },
+  );
+  await repo.commit([
+    { kind: 'set', path: `orders/${plannedOrder.id}`, data: { ...plannedOrder } },
+  ]);
+  renderAt(repo, '/orders/new', { plannedOrder });
+  expect((await screen.findByLabelText<HTMLInputElement>('Title')).value).toBe('');
+  expect(screen.getByText('This plan was already saved. Start a new order below.')).toBeTruthy();
+  expect((await repo.getCollection<Order>('orders'))[plannedOrder.id].title).toBe('Old plan');
+});
 
 function enter(label: string, value: string, scope: HTMLElement = document.body) {
   fireEvent.change(within(scope).getByLabelText(label), { target: { value } });
@@ -94,7 +130,16 @@ it('creates Order 1 through the editor in one batch and shows the proven shares 
   expect(commit).toHaveBeenCalledTimes(1);
   expect(commit.mock.calls[0][0]).toHaveLength(3);
   const [order] = Object.values(await repo.getCollection<Order>('orders'));
-  expect(order.viewerEmails).toEqual(['b@example.com', 'd@example.com']);
+  expect(order.viewerUids).toEqual(['uid-b', 'uid-d']);
+  expect(order.people).toEqual({
+    A: { name: 'A', initials: 'AA', email: 'owner@example.com' },
+    B: { name: 'B', initials: 'BB', email: 'b@example.com', uid: 'uid-b' },
+    C: { name: 'C', initials: 'CC' },
+    D: { name: 'D', initials: 'DD', email: 'd@example.com', uid: 'uid-d' },
+  });
+  await act(() =>
+    repo.commit([{ kind: 'update', path: 'users/demo', fields: { 'directory.people': [] } }]),
+  );
   expectShares();
 
   fireEvent.click(screen.getByRole('link', { name: 'Shelf' }));
@@ -128,7 +173,7 @@ it('preserves 10 g left after a title edit and blocks an allocation below usage'
     id: 'order-1',
     title: 'Coffee order',
     ownerUid: 'demo',
-    viewerEmails: [],
+    viewerUids: [],
     currency: 'USD',
     date: '2026-12-04',
     fxRate: 1,

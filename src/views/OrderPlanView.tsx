@@ -60,6 +60,7 @@ function calculateCoffee(row: CoffeeDraft, people: number): CoffeeCalculation | 
     bagPriceCents: price === cents / 100 ? cents : NaN,
     desiredPerPersonG: numericField(fields.desiredPerPersonG),
   };
+  if (!coffee.roaster || !coffee.name) return { error: 'Enter a roaster and coffee name.' };
   try {
     const result = planCoffee(coffee, people);
     if (!Number.isSafeInteger(result.bags) || !Number.isSafeInteger(result.totalCents)) {
@@ -213,7 +214,7 @@ export default function OrderPlanView() {
               return (
                 <Card key={id} className="form-card">
                   <fieldset className="plan-coffee">
-                    <legend>Coffee {index + 1}</legend>
+                    <legend>{fields.name.trim() || `Coffee ${index + 1}`}</legend>
                     <div className="plan-coffee__fields">
                       {coffeeInputs.map((input) => (
                         <Field key={input.key} label={input.label}>
@@ -230,6 +231,7 @@ export default function OrderPlanView() {
                                     inputMode: 'decimal' as const,
                                   }
                                 : {})}
+                              required={!('step' in input)}
                               onChange={(event) => changeCoffee(id, input.key, event.target.value)}
                             />
                           )}

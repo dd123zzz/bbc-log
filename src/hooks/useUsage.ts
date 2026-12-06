@@ -1,8 +1,11 @@
 import { useCallback } from 'react';
-import { useRepo } from '../data/RepoProvider.tsx';
+import { useDoc, useRepo } from '../data/RepoProvider.tsx';
 import type { WriteOp } from '../data/repo.ts';
+import { monthKeyOf } from '../lib/dates/index.ts';
 import { dateKeyInZone } from '../lib/shelf/index.ts';
 import type { UsageCtx } from '../lib/writes/usage.ts';
+import { logPath } from '../lib/writes/paths.ts';
+import type { MonthLog } from '../types.ts';
 import { useToday } from './useToday.ts';
 import { useUid } from './useBags.ts';
 
@@ -28,7 +31,7 @@ export function makeUsageCtx(
  * inline); the commit is then fired optimistically and a late failure goes to onAsyncError.
  * `onSettled` fires when the commit finishes (success or failure).
  */
-export function useUsage(clock: () => Date = realClock): {
+export function useUsage({ clock = realClock, append = true } = {}): {
   today: string;
   apply: (
     build: (ctx: UsageCtx) => WriteOp[],
@@ -39,6 +42,8 @@ export function useUsage(clock: () => Date = realClock): {
   const repo = useRepo();
   const uid = useUid();
   const today = useToday();
+  const month = monthKeyOf(today);
+  const { data: log } = useDoc<MonthLog>(append ? logPath(uid, month) : null);
   const apply = useCallback(
     (
       build: (ctx: UsageCtx) => WriteOp[],
@@ -47,7 +52,9 @@ export function useUsage(clock: () => Date = realClock): {
     ) => {
       let ops: WriteOp[];
       try {
-        ops = build(makeUsageCtx(uid, clock()));
+        const ctx = makeUsageCtx(uid, clock());
+        if (log && monthKeyOf(ctx.today) === month) ctx.monthEntryCount = log.entries.length;
+        ops = build(ctx);
       } catch (e) {
         return e instanceof Error ? e.message : 'Something went wrong';
       }
@@ -61,7 +68,7 @@ export function useUsage(clock: () => Date = realClock): {
       } else onSettled?.();
       return null;
     },
-    [repo, uid, clock],
+    [repo, uid, clock, log, month],
   );
   return { today, apply };
 }

@@ -1,13 +1,17 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
+import { useAuth } from '../auth/AuthProvider.tsx';
 import { Button, Card, LargeTitle, ListGroup, ListRow, Sheet } from '../components/index.ts';
 import { useRepo } from '../data/RepoProvider.tsx';
 import { useUid } from '../hooks/useBags.ts';
+import { useOwnerInvites } from '../hooks/useInvites.ts';
 import { useOrders } from '../hooks/useOrders.ts';
 import { usePeopleSetup } from '../hooks/usePeople.ts';
 import { makeUsageCtx } from '../hooks/useUsage.ts';
+import { hasApprovedGrant } from '../lib/access/grants.ts';
 import { savePeopleOps } from '../lib/writes/settings.ts';
-import type { Person } from '../types.ts';
+import type { Invite, Person } from '../types.ts';
+import PeopleAccess from './PeopleAccess.tsx';
 import { ErrorText, Field } from './sheets/fields.tsx';
 import './views.css';
 
@@ -15,7 +19,7 @@ interface PersonSheetProps {
   person: Person | null;
   isSelf: boolean;
   removalBlocked: string | null;
-  onSave: (fields: Omit<Person, 'id'>) => Promise<void>;
+  onSave: (fields: Omit<Person, 'id' | 'uid'>) => Promise<void>;
   onRemove: () => Promise<void>;
   onClose: () => void;
 }
@@ -133,21 +137,67 @@ function PersonSheet({
   );
 }
 
+function inviteForPerson(invites: Invite[], person: Person) {
+  const matching = invites
+    .filter((invite) => invite.personId === person.id)
+    .toSorted((a, b) => b.createdAt.localeCompare(a.createdAt));
+  if (person.uid) {
+    return matching.find((invite) => hasApprovedGrant(invite) && invite.claimedUid === person.uid);
+  }
+  return (
+    matching.find((invite) => invite.status === 'claimed') ??
+    matching.find((invite) => invite.status === 'open') ??
+    matching.find((invite) => invite.status === 'approved' && !hasApprovedGrant(invite)) ??
+    matching.find((invite) => invite.status === 'rejected' || invite.status === 'revoked')
+  );
+}
+
 export default function PeopleView() {
   const uid = useUid();
   const repo = useRepo();
   const { settings, loading, error } = usePeopleSetup();
   const { orders, loading: ordersLoading, error: ordersError } = useOrders();
-  const [edit, setEdit] = useState<Person | 'new' | null>(null);
+  const { user } = useAuth();
+  const invitation = useOwnerInvites();
+  const invites = Object.values(invitation.data);
+  const [edit, setEdit] = useState<string | null>(null);
+  const [accessPending, setAccessPending] = useState(false);
+  const [accessError, setAccessError] = useState<string | null>(null);
   const { selfId } = settings;
-  const person = edit && edit !== 'new' ? edit : null;
+  const self = settings.people.find((entry) => entry.id === selfId);
+  const ownerName =
+    self && self.name !== 'Me' ? self.name : user?.displayName || user?.email || 'Me';
+  const person = settings.people.find((entry) => entry.id === edit) ?? null;
   const isSelf = person !== null && person.id === selfId;
+  const personHasAccess =
+    person &&
+    (person.uid ||
+      invites.some(
+        (invite) =>
+          invite.personId === person.id &&
+          (invite.status === 'open' || invite.status === 'claimed'),
+      ));
   const removalBlocked =
     person && orders.some((order) => order.participants.includes(person.id))
       ? person.name + ' appears in an order and cannot be removed.'
-      : ordersLoading || ordersError
-        ? 'Order history must load before a person can be removed.'
-        : null;
+      : ordersLoading || ordersError || invitation.loading || invitation.error
+        ? 'Order and invite history must load before a person can be removed.'
+        : personHasAccess
+          ? 'Cancel the invitation or revoke access before removing this person.'
+          : null;
+
+  async function performAccess(write: () => Promise<void>) {
+    if (accessPending || edit) return;
+    setAccessPending(true);
+    setAccessError(null);
+    try {
+      await write();
+    } catch (cause) {
+      setAccessError(cause instanceof Error ? cause.message : 'Could not change ledger access.');
+    } finally {
+      setAccessPending(false);
+    }
+  }
 
   return (
     <>
@@ -155,24 +205,42 @@ export default function PeopleView() {
         ‹ Settings
       </Link>
       <LargeTitle title="People">
-        <Button disabled={!selfId} onClick={() => setEdit('new')}>
+        <Button disabled={!selfId || accessPending} onClick={() => setEdit('new')}>
           Add person
         </Button>
       </LargeTitle>
       <ErrorText message={error} />
+      <ErrorText message={invitation.error?.message ?? accessError} />
       {loading && <p className="empty">Loading…</p>}
       {settings.people.length > 0 && (
         <Card>
           <ListGroup aria-label="People">
-            {settings.people.map((entry) => (
-              <ListRow
-                key={entry.id}
-                title={entry.name}
-                detail={entry.email}
-                trailing={entry.initials}
-                onClick={() => setEdit(entry)}
-              />
-            ))}
+            {settings.people.map((entry) => {
+              const onEdit = () => {
+                if (!accessPending) setEdit(entry.id);
+              };
+              return entry.id === selfId ? (
+                <ListRow
+                  key={entry.id}
+                  title={entry.name}
+                  detail={entry.email}
+                  trailing={entry.initials}
+                  onClick={onEdit}
+                />
+              ) : (
+                <PeopleAccess
+                  key={entry.id}
+                  person={entry}
+                  settings={settings}
+                  invite={inviteForPerson(invites, entry)}
+                  ownerUid={uid}
+                  ownerName={ownerName}
+                  disabled={accessPending || !!edit || invitation.loading || !!invitation.error}
+                  onEdit={onEdit}
+                  perform={performAccess}
+                />
+              );
+            })}
           </ListGroup>
         </Card>
       )}
@@ -188,12 +256,12 @@ export default function PeopleView() {
             const people = person
               ? settings.people.map((entry) => (entry.id === id ? next : entry))
               : [...settings.people, next];
-            await repo.commit(savePeopleOps(uid, people, selfId));
+            await repo.commit(savePeopleOps(uid, people, selfId, settings.accessRevision));
           }}
           onRemove={async () => {
             if (!person || isSelf || removalBlocked) return;
             const people = settings.people.filter((entry) => entry.id !== person.id);
-            await repo.commit(savePeopleOps(uid, people, selfId));
+            await repo.commit(savePeopleOps(uid, people, selfId, settings.accessRevision));
           }}
         />
       )}

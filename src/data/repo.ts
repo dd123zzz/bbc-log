@@ -18,15 +18,17 @@ export type WhereClause = [
   value: unknown,
 ];
 /**
- * Semantics mirror Firestore batched writes: commit is all-or-nothing and rejects on any invalid op
+ * Semantics mirror Firestore batched writes: writes are all-or-nothing. Batch validation rejects invalid ops
  * (undefined, NaN/Infinity, non-plain objects, sentinels inside arrays, deleteField outside
  * set-merge/update top-level, overlapping update paths). Type-mismatched increment/arrayUnion/
  * arrayRemove overwrite the field. Commits that change nothing do not notify subscribers; a throwing
  * subscriber never affects commit or other subscribers.
  */
 export interface Repo {
-  /** Applies all ops atomically as ONE batch (max 500 ops). Rejects and applies nothing if any op is invalid. */
+  /** Applies one atomic batch (max 500 ops). Firestore resolves when queued locally. */
   commit(ops: WriteOp[]): Promise<void>;
+  /** Receives failures reported after a batch was queued locally. */
+  onWriteError?(cb: (e: Error) => void): Unsubscribe;
   subscribeDoc<T>(
     path: string,
     cb: (doc: T | null, meta: SnapshotMeta) => void,

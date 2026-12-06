@@ -16,7 +16,14 @@ export function ThemeSync() {
     if (theme === 'light' || theme === 'dark') root.dataset.theme = theme;
     else delete root.dataset.theme;
 
-    function syncColors() {
+    const media = theme === 'system' ? window.matchMedia?.('(prefers-color-scheme: dark)') : null;
+    function syncTheme() {
+      const resolved = theme === 'system' ? (media?.matches ? 'dark' : 'light') : theme;
+      try {
+        localStorage.setItem('bbc-log-theme', resolved);
+      } catch {
+        // The current page still follows the theme when storage is unavailable.
+      }
       const background = getComputedStyle(root).getPropertyValue('--bg').trim();
       if (background)
         colors.forEach((meta) => {
@@ -24,11 +31,10 @@ export function ThemeSync() {
         });
     }
 
-    syncColors();
-    const media = theme === 'system' ? window.matchMedia?.('(prefers-color-scheme: dark)') : null;
-    media?.addEventListener('change', syncColors);
+    syncTheme();
+    media?.addEventListener('change', syncTheme);
     return () => {
-      media?.removeEventListener('change', syncColors);
+      media?.removeEventListener('change', syncTheme);
       if (previousTheme === null) delete root.dataset.theme;
       else root.setAttribute('data-theme', previousTheme);
       colors.forEach((meta, index) => {
