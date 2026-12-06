@@ -97,7 +97,7 @@ it('trims and lowercases emails in the settings write builder', async () => {
   const me = { id: 'A', name: 'Me', initials: 'ME', email: '  Me@EXAMPLE.com  ' };
   await repo.commit(savePeopleOps('demo', [me], me.id));
   expect((await repo.getCollection('users')).demo).toMatchObject({
-    people: [{ ...me, email: 'me@example.com' }],
+    directory: { people: [{ ...me, email: 'me@example.com' }] },
   });
   expect(me.email).toBe('  Me@EXAMPLE.com  ');
 });
@@ -137,7 +137,12 @@ it('invites, approves, and revokes access in one commit per action', async () =>
       {
         kind: 'update',
         path: 'invites/' + invite.code,
-        fields: { status: 'claimed', claimedUid: 'uid-b', claimedEmail: 'bee@example.com' },
+        fields: {
+          status: 'claimed',
+          claimedUid: 'uid-b',
+          claimedEmail: 'bee@example.com',
+          claimVersion: 1,
+        },
       },
     ]),
   );
@@ -149,7 +154,10 @@ it('invites, approves, and revokes access in one commit per action', async () =>
   expect(confirm).toHaveBeenLastCalledWith('Give bee@example.com read access to 1 orders for Bee?');
   expect(commit).toHaveBeenCalledTimes(1);
   expect(commit.mock.calls[0][0]).toHaveLength(3);
-  expect((await repo.getCollection<Settings>('users')).demo.people[1].uid).toBe('uid-b');
+  expect((await repo.getCollection<Settings>('users')).demo.grants?.['uid-b']).toEqual({
+    personId: 'B',
+    revision: 1,
+  });
   expect((await repo.getCollection<Order>('orders')).O1.viewerUids).toEqual(['uid-b']);
 
   commit.mockClear();
@@ -160,4 +168,38 @@ it('invites, approves, and revokes access in one commit per action', async () =>
   expect(commit.mock.calls[0][0]).toHaveLength(3);
   expect((await repo.getCollection<Order>('orders')).O1.viewerUids).toEqual([]);
   expect((await repo.getCollection<Invite>('invites'))[invite.code].status).toBe('revoked');
+});
+
+it('keeps a legacy claim email out of the approval UI and lets the owner reopen the invite', async () => {
+  const repo = createMemoryRepo({ storage: null });
+  const uid = 'demo';
+  const me = { id: 'A', name: 'Me', initials: 'ME' };
+  const partner = { id: 'B', name: 'Bee', initials: 'BE', uid: 'old-uid' };
+  await repo.commit([
+    { kind: 'set', path: 'users/demo', data: { people: [me, partner], selfId: me.id, v: 1 } },
+    {
+      kind: 'set',
+      path: 'invites/ABCDEFGH1JK1',
+      data: {
+        code: 'ABCDEFGH1JK1',
+        ownerUid: uid,
+        ownerName: me.name,
+        personId: partner.id,
+        personName: partner.name,
+        status: 'approved',
+        claimedUid: partner.uid,
+        claimedEmail: 'legacy@example.com',
+        createdAt: '2026-12-05T00:00:00Z',
+        v: 1,
+      },
+    },
+  ]);
+  renderPeople(repo);
+  expect(
+    await screen.findByText('Ask Bee to claim the invite again before approving access.'),
+  ).toBeTruthy();
+  expect(screen.queryByText(/legacy@example.com/)).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Reopen invite' }));
+  expect(await screen.findByText('Invited')).toBeTruthy();
 });

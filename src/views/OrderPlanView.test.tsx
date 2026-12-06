@@ -220,6 +220,8 @@ it('keeps a first-time plan write-free through Continue and creates Me in the sa
   expect(commit.mock.calls[0][0]).toHaveLength(3);
   const { demo: settings } = await repo.getCollection<Settings>('users');
   const [order] = Object.values(await repo.getCollection<Order>('orders'));
-  expect(settings?.people).toEqual([{ id: order.participants[0], name: 'Me', initials: 'ME' }]);
-  expect(settings?.selfId).toBe(order.participants[0]);
+  expect(settings?.directory?.people).toEqual([
+    { id: order.participants[0], name: 'Me', initials: 'ME' },
+  ]);
+  expect(settings?.directory?.selfId).toBe(order.participants[0]);
 });

@@ -55,6 +55,9 @@ export type ThemePref = 'system' | 'light' | 'dark';
 export interface Settings {
   people: Person[];
   selfId?: string;
+  directory?: { people: Person[]; selfId: string; accessRevision: number };
+  grants?: Record<string, { personId: string; revision: number }>;
+  accessRevision?: number;
   rollingMonths: number;
   theme: ThemePref;
   v: 1;
@@ -94,6 +97,10 @@ export interface Order {
   id: string;
   ownerUid: string;
   viewerUids: string[];
+  /** Searchable grant revisions, scoped to ownerUid. */
+  viewerGrants?: string[];
+  accessRevision?: number;
+  editRevision?: number;
   title: string;
   date: DateKey;
   currency: string;
@@ -124,5 +131,8 @@ export interface Invite {
   claimedUid?: string;
   /** Display only. */
   claimedEmail?: string;
+  /** Present after a claim that matched the account email in the rules. */
+  claimVersion?: number;
+  approvedRevision?: number;
   v: 1;
 }

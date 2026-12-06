@@ -4,6 +4,7 @@ import { formatCents } from '../format/index.ts';
 import type { Order, Payment } from '../orders/types.ts';
 import { personShares } from '../splits/index.ts';
 import { arrayRemove, arrayUnion } from '../writes/ops.ts';
+import { MAX_ORDER_PAYMENTS, paymentLimitMessage } from './paymentLimit.ts';
 
 export type Transfer = {
   from: string;
@@ -77,6 +78,9 @@ export function recordPaymentOps(order: Order, payment: Payment): WriteOp[] {
     (payment.to !== 'seller' && !order.participants.includes(payment.to))
   ) {
     throw new RangeError('Payment people must be order participants');
+  }
+  if (order.payments.length >= MAX_ORDER_PAYMENTS) {
+    throw new RangeError(paymentLimitMessage(order.title));
   }
   return [
     {

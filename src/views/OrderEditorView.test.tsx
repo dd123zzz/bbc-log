@@ -22,7 +22,20 @@ const people: Person[] = [
 
 async function seeded() {
   const repo = createMemoryRepo({ storage: null });
-  await repo.commit(savePeopleOps('demo', people, 'A'));
+  await repo.commit([
+    ...savePeopleOps('demo', people, 'A'),
+    {
+      kind: 'update',
+      path: 'users/demo',
+      fields: {
+        accessRevision: 2,
+        grants: {
+          'uid-b': { personId: 'B', revision: 1 },
+          'uid-d': { personId: 'D', revision: 2 },
+        },
+      },
+    },
+  ]);
   return repo;
 }
 
@@ -124,7 +137,9 @@ it('creates Order 1 through the editor in one batch and shows the proven shares 
     C: { name: 'C', initials: 'CC' },
     D: { name: 'D', initials: 'DD', email: 'd@example.com', uid: 'uid-d' },
   });
-  await act(() => repo.commit([{ kind: 'update', path: 'users/demo', fields: { people: [] } }]));
+  await act(() =>
+    repo.commit([{ kind: 'update', path: 'users/demo', fields: { 'directory.people': [] } }]),
+  );
   expectShares();
 
   fireEvent.click(screen.getByRole('link', { name: 'Shelf' }));

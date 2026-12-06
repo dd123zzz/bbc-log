@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import type { Invite, InviteStatus, Order, Settings } from '../../types.ts';
 import { DEFAULT_SETTINGS } from '../../types.ts';
 import { paidOrder } from '../settle/settleFixtures.ts';
+import { peopleWithGrants } from './grants.ts';
 import { applyOps } from '../writes/apply.ts';
 import {
   AccessError,
@@ -38,8 +39,9 @@ const claimed: Invite = {
   status: 'claimed',
   claimedUid: 'uid-b',
   claimedEmail: 'b@example.com',
+  claimVersion: 1,
 };
-const approved: Invite = { ...claimed, status: 'approved' };
+const approved: Invite = { ...claimed, status: 'approved', approvedRevision: 1 };
 const o1: Order = {
   ...paidOrder('O1', '2026-12-04', ['me', 'B'], 80, [['me', 8000]]),
   ownerUid,
@@ -75,7 +77,12 @@ it('creates an open invite and records the claim email for display', () => {
     {
       kind: 'update',
       path: 'invites/' + open.code,
-      fields: { status: 'claimed', claimedUid: 'uid-b', claimedEmail: 'b@example.com' },
+      fields: {
+        status: 'claimed',
+        claimedUid: 'uid-b',
+        claimedEmail: 'b@example.com',
+        claimVersion: 1,
+      },
     },
   ]);
 });
@@ -104,7 +111,7 @@ it('guards owner transitions and preserves the identity of the claimant', () => 
   expect(canOwnerUpdate(claimed, { ...approved, ownerUid: 'another-owner' }, ownerUid)).toBe(false);
   expect(canOwnerUpdate(claimed, { ...approved, claimedUid: 'another-uid' }, ownerUid)).toBe(false);
   expect(canOwnerUpdate(claimed, { ...claimed, status: 'open' }, ownerUid)).toBe(false);
-  expect(canOwnerUpdate(claimed, open, ownerUid)).toBe(true);
+  expect(canOwnerUpdate(claimed, { ...open, claimVersion: 1 }, ownerUid)).toBe(true);
   expect(canOwnerUpdate(approved, open, ownerUid)).toBe(false);
 });
 
@@ -114,7 +121,7 @@ it('rejects and reopens a claim with one update each and removes the claim field
   const rejected = applyOps(store, rejectInviteOps(claimed), now);
   expect(rejected.get(path)).toMatchObject({ status: 'rejected', claimedUid: 'uid-b' });
   const reopened = applyOps(rejected, reopenInviteOps({ ...claimed, status: 'rejected' }), now);
-  expect(reopened.get(path)).toEqual(open);
+  expect(reopened.get(path)).toEqual({ ...open, claimVersion: 1 });
 });
 
 it('approves and revokes B in exactly four ops each', () => {
@@ -128,12 +135,12 @@ it('approves and revokes B in exactly four ops each', () => {
   const grant = approveInviteOps(ownerUid, claimed, settings, [o1, o2]);
   expect(grant.map(({ kind, path }) => [kind, path])).toEqual([
     ['update', 'invites/' + claimed.code],
-    ['set', 'users/owner'],
+    ['update', 'users/owner'],
     ['update', 'orders/O1'],
     ['update', 'orders/O2'],
   ]);
   const withAccess = applyOps(initial, grant, now);
-  const linkedSettings = withAccess.get('users/owner') as unknown as Settings;
+  const linkedSettings = peopleWithGrants(withAccess.get('users/owner') as unknown as Settings);
   const linkedPerson = linkedSettings.people[1];
   const linkedOrders = ['orders/O1', 'orders/O2'].map(
     (path) => withAccess.get(path) as unknown as Order,
@@ -142,6 +149,7 @@ it('approves and revokes B in exactly four ops each', () => {
   expect(linkedPerson).toEqual({ ...b, uid: 'uid-b' });
   for (const order of linkedOrders) {
     expect(order.viewerUids).toContain('uid-b');
+    expect(order.viewerGrants).toEqual(['1']);
     expect(order.people?.B.uid).toBe('uid-b');
   }
 
@@ -150,7 +158,11 @@ it('approves and revokes B in exactly four ops each', () => {
   const withoutAccess = applyOps(withAccess, revoke, now);
   expect(withoutAccess.get('orders/O1')).toMatchObject({ viewerUids: [], people: { B: b } });
   expect(withoutAccess.get('orders/O2')).toMatchObject({ viewerUids: [], people: { B: b } });
-  expect(withoutAccess.get('users/owner')?.people).toEqual(settings.people);
+  expect(withoutAccess.get('users/owner')).toMatchObject({
+    people: settings.people,
+    grants: {},
+    accessRevision: 2,
+  });
   expect(withoutAccess.get(path)?.status).toBe('revoked');
 });
 
@@ -159,4 +171,96 @@ it('allows 500 operations and rejects an oversized approval batch', () => {
   expect(approveInviteOps(ownerUid, claimed, settings, orders.slice(1))).toHaveLength(500);
   expect(() => approveInviteOps(ownerUid, claimed, settings, orders)).toThrow(AccessError);
   expect(() => approveInviteOps(ownerUid, approved, settings, [o1])).toThrow(AccessError);
+});
+
+it('requires a new bound claim after reopening an old claimed or approved invite', () => {
+  const legacy = { ...claimed };
+  delete legacy.claimVersion;
+  expect(() => approveInviteOps(ownerUid, legacy, settings, [o1])).toThrow(AccessError);
+  expect(
+    canOwnerUpdate(legacy, { ...legacy, status: 'approved', approvedRevision: 1 }, ownerUid),
+  ).toBe(false);
+  const oldApproved: Invite = { ...legacy, status: 'approved' };
+  expect(canOwnerUpdate(oldApproved, open, ownerUid)).toBe(true);
+
+  const path = 'invites/' + open.code;
+  const reopened = applyOps(
+    new Map([[path, claimed as unknown as Record<string, unknown>]]),
+    reopenInviteOps(claimed),
+    now,
+  );
+  const newClaim = applyOps(
+    reopened,
+    claimInviteOps(reopened.get(path) as unknown as Invite, {
+      uid: 'uid-c',
+      email: '  C@Example.COM ',
+    }),
+    now,
+  );
+  expect(newClaim.get(path)).toMatchObject({
+    claimVersion: 2,
+    claimedUid: 'uid-c',
+    claimedEmail: 'c@example.com',
+  });
+  expect(() => claimInviteOps(open, { uid: 'uid-c', email: ' ' })).toThrow('Sign in with an email');
+  expect(approveInviteOps(ownerUid, claimed, settings, [o1])[0]).toMatchObject({
+    fields: { claimedUid: 'uid-b', claimedEmail: 'b@example.com', claimVersion: 1 },
+  });
+});
+
+it('allows the twentieth approved viewer, blocks the twenty-first, and permits revocation at capacity', () => {
+  const grants = Object.fromEntries(
+    Array.from({ length: 19 }, (_, index) => [
+      'viewer-' + index,
+      { personId: 'person-' + index, revision: index + 1 },
+    ]),
+  );
+  const order = {
+    ...o1,
+    viewerUids: Object.keys(grants),
+    viewerGrants: Object.values(grants).map(({ revision }) => String(revision)),
+  };
+  const preApproval = { ...settings, grants, accessRevision: 19 };
+  const allowed = approveInviteOps(ownerUid, claimed, preApproval, [order]);
+  expect(allowed[2]).toMatchObject({ fields: { viewerUids: [...order.viewerUids, 'uid-b'] } });
+
+  const full = {
+    ...order,
+    viewerUids: [...order.viewerUids, 'already-linked'],
+    viewerGrants: [...order.viewerGrants, '20'],
+  };
+  const fullSettings = {
+    ...preApproval,
+    accessRevision: 20,
+    grants: {
+      ...grants,
+      'already-linked': { personId: 'someone', revision: 20 },
+    },
+  };
+  expect(() => approveInviteOps(ownerUid, claimed, fullSettings, [full])).toThrow(
+    /at most 20 approved viewers/,
+  );
+
+  const linked = { ...b, uid: 'uid-b' };
+  const approvedAtCapacity = { ...approved, approvedRevision: 20 };
+  const activeAtCapacity = {
+    ...fullSettings,
+    grants: {
+      ...grants,
+      'uid-b': { personId: b.id, revision: 20 },
+    },
+  };
+  const withB = { ...full, viewerUids: [...order.viewerUids, 'uid-b'] };
+  expect(
+    revokeAccessOps(ownerUid, linked, activeAtCapacity, [withB], approvedAtCapacity),
+  ).toHaveLength(3);
+  expect(() =>
+    revokeAccessOps(
+      ownerUid,
+      linked,
+      activeAtCapacity,
+      Array.from({ length: 499 }, (_, id) => ({ ...withB, id: String(id) })),
+      approvedAtCapacity,
+    ),
+  ).toThrow('Too many orders');
 });

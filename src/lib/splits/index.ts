@@ -1,5 +1,7 @@
 import type { WriteOp } from '../../data/repo.ts';
-import type { Bag, Cents, Grams, Order, OrderItem, Person } from '../../types.ts';
+import type { Bag, Cents, Grams, Order, OrderItem, Person, Settings } from '../../types.ts';
+import { MAX_ORDER_VIEWERS, viewerLimitMessage } from '../access/grants.ts';
+import { paymentLimitMessage, MAX_ORDER_PAYMENTS } from '../settle/paymentLimit.ts';
 import { monthKeyOf } from '../dates/index.ts';
 import { bagPath } from '../writes/paths.ts';
 import { largestRemainder } from './largestRemainder.ts';
@@ -26,6 +28,7 @@ interface BagOptions {
 interface SaveOrderOptions extends BagOptions {
   existingBags: Bag[];
   people?: readonly Person[];
+  access?: Pick<Settings, 'accessRevision' | 'grants'>;
 }
 
 export function orderPeople(order: Order, settingsPeople: readonly Person[]): Person[] {
@@ -234,6 +237,9 @@ export function saveOrderOps(
   opts: SaveOrderOptions,
 ): WriteOp[] {
   validateOrder(order);
+  if (order.payments.length > MAX_ORDER_PAYMENTS) {
+    throw new SplitError(paymentLimitMessage(order.title));
+  }
   const existing = new Map<string, Bag>();
   for (const bag of opts.existingBags) {
     const ref = bag.orderRef;
@@ -242,6 +248,7 @@ export function saveOrderOps(
     existing.set(ref.itemId, bag);
   }
   const viewerUids = new Set<string>();
+  const viewerGrants = new Set<string>();
   const currentPeople = new Map(opts.people?.map((person) => [person.id, person]));
   const people = Object.fromEntries(
     order.participants.flatMap((id) => {
@@ -253,7 +260,9 @@ export function saveOrderOps(
       const { name, initials, email } = person;
       const accountUid = opts.people ? current?.uid : snapshot?.uid;
       if (id !== meId && accountUid && accountUid !== uid && accountUid !== order.ownerUid) {
-        viewerUids.add(accountUid);
+        const grant = opts.access?.grants?.[accountUid];
+        if (grant?.personId === id) viewerGrants.add(String(grant.revision));
+        if (!opts.access || grant?.personId === id) viewerUids.add(accountUid);
       }
       return [
         [
@@ -268,6 +277,7 @@ export function saveOrderOps(
       ];
     }),
   );
+  if (viewerUids.size > MAX_ORDER_VIEWERS) throw new SplitError(viewerLimitMessage(order.title));
   const data = { ...order } as Order & { viewerEmails?: unknown };
   delete data.viewerEmails;
   const ops: WriteOp[] = [
@@ -277,6 +287,9 @@ export function saveOrderOps(
       data: {
         ...data,
         viewerUids: [...viewerUids],
+        viewerGrants: [...viewerGrants],
+        accessRevision: opts.access?.accessRevision ?? 0,
+        editRevision: (order.editRevision ?? 0) + 1,
         ...(opts.people || order.people ? { people } : {}),
       },
     },

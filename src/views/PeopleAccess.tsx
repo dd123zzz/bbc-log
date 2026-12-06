@@ -11,11 +11,13 @@ import {
   reopenInviteOps,
   revokeAccessOps,
 } from '../lib/access/index.ts';
+import { hasApprovedGrant, hasBoundClaim } from '../lib/access/grants.ts';
 import type { Invite, Order, Person, Settings } from '../types.ts';
 
 interface PeopleAccessProps {
   person: Person;
   settings: Settings;
+  orders: Order[];
   invite?: Invite;
   ownerUid: string;
   ownerName: string;
@@ -90,6 +92,7 @@ function InviteCode({
 export default function PeopleAccess({
   person,
   settings,
+  orders,
   invite,
   ownerUid,
   ownerName,
@@ -116,20 +119,21 @@ export default function PeopleAccess({
   function approve(claimed: Invite) {
     void perform(async () => {
       const orders = await ownerOrders();
+      const ops = approveInviteOps(ownerUid, claimed, settings, orders);
       const count = orders.filter((order) => order.participants.includes(person.id)).length;
       if (
         window.confirm(
           `Give ${claimed.claimedEmail ?? 'this account'} read access to ${count} orders for ${person.name}?`,
         )
       ) {
-        await repo.commit(approveInviteOps(ownerUid, claimed, settings, orders));
+        await repo.commit(ops);
       }
     });
   }
 
   function revoke() {
+    if (!invite) return;
     void perform(async () => {
-      const orders = await ownerOrders();
       if (window.confirm(`Revoke read access for ${person.name}?`)) {
         await repo.commit(revokeAccessOps(ownerUid, person, settings, orders, invite));
       }
@@ -138,16 +142,16 @@ export default function PeopleAccess({
 
   let access;
   if (person.uid) {
-    const email = invite?.claimedEmail ?? person.email;
+    const email = invite && hasApprovedGrant(invite) ? invite.claimedEmail : undefined;
     access = (
       <div className="person-access">
         <p>Approved{email && <> · {email}</>}</p>
-        <Button variant="secondary" disabled={disabled} onClick={revoke}>
+        <Button variant="secondary" disabled={disabled || !invite} onClick={revoke}>
           Revoke access
         </Button>
       </div>
     );
-  } else if (invite?.status === 'claimed') {
+  } else if (invite?.status === 'claimed' && hasBoundClaim(invite)) {
     access = (
       <div className="person-access">
         <p>Claimed by {invite.claimedEmail ?? 'a partner'}</p>
@@ -163,6 +167,31 @@ export default function PeopleAccess({
             Reject
           </Button>
         </div>
+      </div>
+    );
+  } else if (
+    invite &&
+    (invite.status === 'claimed' || (invite.status === 'approved' && !hasApprovedGrant(invite)))
+  ) {
+    access = (
+      <div className="person-access">
+        <p>Ask {person.name} to claim the invite again before approving access.</p>
+        <Button
+          variant="secondary"
+          disabled={disabled}
+          onClick={() => void perform(() => repo.commit(reopenInviteOps(invite)))}
+        >
+          Reopen invite
+        </Button>
+        {invite.status === 'claimed' && (
+          <Button
+            variant="secondary"
+            disabled={disabled}
+            onClick={() => void perform(() => repo.commit(rejectInviteOps(invite)))}
+          >
+            Reject
+          </Button>
+        )}
       </div>
     );
   } else if (invite?.status === 'open') {

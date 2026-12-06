@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import App from '../App.tsx';
 import { AuthProvider } from '../auth/AuthProvider.tsx';
@@ -20,6 +20,7 @@ const shared: Order = {
     d: { name: 'Me', initials: 'ME', email: 'demo@example.com', uid: 'demo' },
   },
   viewerUids: ['demo'],
+  viewerGrants: ['1'],
 };
 
 const unrelated: Order = {
@@ -39,6 +40,9 @@ const danielInvite: Invite = {
   status: 'approved',
   createdAt: '2026-12-04T00:00:00Z',
   claimedUid: 'demo',
+  claimedEmail: 'demo@example.com',
+  claimVersion: 1,
+  approvedRevision: 1,
   v: 1,
 };
 
@@ -91,7 +95,11 @@ it('shows an $80 order and its $40 share read-only, then shows the viewer’s ba
     .filter(([path]) => path === 'orders')
     .map((call) => call[2]?.where);
   expect(queries).toContainEqual([['ownerUid', '==', 'demo']]);
-  expect(queries).toContainEqual([['viewerUids', 'array-contains', 'demo']]);
+  expect(queries).toContainEqual([
+    ['ownerUid', '==', 'owner-1'],
+    ['viewerGrants', 'array-contains', '1'],
+  ]);
+  expect(queries).toHaveLength(2);
   fireEvent.click(list.getByRole('link', { name: /Shared coffee order/ }));
 
   await screen.findByRole('heading', { name: 'Shared coffee order' });
@@ -159,3 +167,36 @@ it.each<Invite['status']>(['claimed', 'rejected', 'revoked'])(
     expect(screen.queryByText('Shared coffee order')).toBeNull();
   },
 );
+
+it('hides an open direct link after revocation even if the order still carries its grant', async () => {
+  const repo = await seedOrders([shared]);
+  open(repo, '/orders/shared');
+  await screen.findByRole('heading', { name: 'Shared coffee order' });
+  await act(() =>
+    repo.commit([
+      {
+        kind: 'update',
+        path: 'invites/' + danielInvite.code,
+        fields: { status: 'revoked' },
+      },
+    ]),
+  );
+  expect(await screen.findByText('Order not found.')).toBeTruthy();
+  await act(() =>
+    repo.commit([
+      {
+        kind: 'update',
+        path: 'invites/' + danielInvite.code,
+        fields: { status: 'approved', approvedRevision: 3, claimVersion: 2 },
+      },
+    ]),
+  );
+  expect(screen.getByText('Order not found.')).toBeTruthy();
+});
+
+it('hides a legacy approved invite with no bound claim evidence', async () => {
+  const legacy = { ...danielInvite };
+  delete legacy.claimVersion;
+  open(await seedOrders([shared], [legacy]), '/orders/shared');
+  expect(await screen.findByText('Order not found.')).toBeTruthy();
+});

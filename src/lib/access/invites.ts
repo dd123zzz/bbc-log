@@ -1,7 +1,13 @@
 import type { WriteOp } from '../../data/repo.ts';
-import type { Invite, InviteStatus, Order, Person, Settings } from '../../types.ts';
+import type { Invite, Order, Person, Settings } from '../../types.ts';
 import { MAX_BATCH_OPS } from '../writes/apply.ts';
-import { arrayRemove, arrayUnion, deleteField } from '../writes/ops.ts';
+import { arrayRemove, deleteField } from '../writes/ops.ts';
+import {
+  hasApprovedGrant,
+  hasBoundClaim,
+  MAX_ORDER_VIEWERS,
+  viewerLimitMessage,
+} from './grants.ts';
 
 export class AccessError extends Error {
   constructor(message: string) {
@@ -33,19 +39,30 @@ export function canClaim(invite: Invite, uid: string): boolean {
   return !!uid && invite.status === 'open' && invite.ownerUid !== uid;
 }
 
-const reopenable: readonly InviteStatus[] = ['claimed', 'rejected', 'revoked'];
+function canReopen(invite: Invite): boolean {
+  return (
+    ['claimed', 'rejected', 'revoked'].includes(invite.status) ||
+    (invite.status === 'approved' && !hasApprovedGrant(invite))
+  );
+}
 
 export function canOwnerUpdate(before: Invite, after: Invite, uid: string): boolean {
   if (!uid || before.ownerUid !== uid || after.ownerUid !== uid) return false;
-  const reopening = after.status === 'open' && reopenable.includes(before.status);
-  const deciding =
-    (before.status === 'claimed' && (after.status === 'approved' || after.status === 'rejected')) ||
-    (before.status === 'approved' && after.status === 'revoked');
-  if (!reopening && !deciding) return false;
-  if (reopening && ('claimedUid' in after || 'claimedEmail' in after)) return false;
-  const allowed = new Set(reopening ? ['status', 'claimedUid', 'claimedEmail'] : ['status']);
+  let allowed = ['status'];
+  if (after.status === 'open' && canReopen(before)) {
+    allowed = ['status', 'claimedUid', 'claimedEmail', 'approvedRevision'];
+    if ('claimedUid' in after || 'claimedEmail' in after || 'approvedRevision' in after)
+      return false;
+  } else if (before.status === 'claimed' && after.status === 'approved') {
+    allowed = ['status', 'approvedRevision'];
+    if (!hasApprovedGrant(after)) return false;
+  } else if (
+    !(before.status === 'claimed' && after.status === 'rejected') &&
+    !(before.status === 'approved' && after.status === 'revoked')
+  )
+    return false;
   const keys = new Set([...Object.keys(before), ...Object.keys(after)] as (keyof Invite)[]);
-  return [...keys].every((key) => allowed.has(key) || before[key] === after[key]);
+  return [...keys].every((key) => allowed.includes(key) || before[key] === after[key]);
 }
 
 function updateInvite(invite: Invite, fields: Record<string, unknown>): WriteOp {
@@ -77,11 +94,14 @@ export function createInviteOps(
 
 export function claimInviteOps(invite: Invite, me: { uid: string; email: string }): WriteOp[] {
   if (!canClaim(invite, me.uid)) throw new AccessError('This invite cannot be claimed.');
+  const email = me.email.trim().toLowerCase();
+  if (!email) throw new AccessError('Sign in with an email account to claim this invite.');
   return [
     updateInvite(invite, {
       status: 'claimed',
       claimedUid: me.uid,
-      claimedEmail: me.email.trim().toLowerCase(),
+      claimedEmail: email,
+      claimVersion: (invite.claimVersion ?? 0) + 1,
     }),
   ];
 }
@@ -102,6 +122,7 @@ export function approveInviteOps(
   if (
     invite.ownerUid !== ownerUid ||
     invite.status !== 'claimed' ||
+    !hasBoundClaim(invite) ||
     !claimedUid ||
     claimedUid === ownerUid
   ) {
@@ -118,17 +139,57 @@ export function approveInviteOps(
     (order) => order.ownerUid === ownerUid && order.participants.includes(personId),
   );
   checkBatch(affected, 2);
-  const people = settings.people.map((entry) =>
-    entry.id === personId ? { ...entry, uid: claimedUid } : entry,
-  );
+  const revision = (settings.accessRevision ?? 0) + 1;
+  const grants = settings.grants ?? {};
+  const grant = { personId, revision };
   return [
-    updateInvite(invite, { status: 'approved' }),
-    { kind: 'set', path: 'users/' + ownerUid, merge: true, data: { people, v: 1 } },
-    ...affected.map((order): WriteOp => ({
+    updateInvite(invite, {
+      status: 'approved',
+      claimedUid,
+      claimedEmail: invite.claimedEmail,
+      claimVersion: invite.claimVersion,
+      approvedRevision: revision,
+    }),
+    {
       kind: 'update',
-      path: 'orders/' + order.id,
-      fields: { viewerUids: arrayUnion(claimedUid), ['people.' + personId + '.uid']: claimedUid },
-    })),
+      path: 'users/' + ownerUid,
+      fields: {
+        grants: { ...grants, [claimedUid]: grant },
+        accessRevision: revision,
+        accessInviteCode: invite.code,
+      },
+    },
+    ...affected.map((order): WriteOp => {
+      const previous = Object.entries(grants).filter(([, existing]) =>
+        order.viewerGrants?.includes(String(existing.revision)),
+      );
+      const viewerUids = [...new Set([...previous.map(([uid]) => uid), claimedUid])];
+      if (viewerUids.length > MAX_ORDER_VIEWERS) {
+        throw new AccessError(viewerLimitMessage(order.title));
+      }
+      return {
+        kind: 'update',
+        path: 'orders/' + order.id,
+        fields: {
+          viewerUids,
+          viewerGrants: [
+            ...previous.map(([, existing]) => String(existing.revision)),
+            String(revision),
+          ],
+          ...(order.people?.[personId]
+            ? { ['people.' + personId + '.uid']: claimedUid }
+            : {
+                ['people.' + personId]: {
+                  name: person.name,
+                  initials: person.initials,
+                  uid: claimedUid,
+                },
+              }),
+          // Writing back the old revision leaves it unchanged only if the order hasn't been edited.
+          editRevision: order.editRevision ?? deleteField(),
+        },
+      };
+    }),
   ];
 }
 
@@ -138,12 +199,13 @@ export function rejectInviteOps(invite: Invite): WriteOp[] {
 }
 
 export function reopenInviteOps(invite: Invite): WriteOp[] {
-  if (!reopenable.includes(invite.status)) throw new AccessError('This invite cannot be reopened.');
+  if (!canReopen(invite)) throw new AccessError('This invite cannot be reopened.');
   return [
     updateInvite(invite, {
       status: 'open',
       claimedUid: deleteField(),
       claimedEmail: deleteField(),
+      approvedRevision: deleteField(),
     }),
   ];
 }
@@ -158,41 +220,48 @@ export function revokeAccessOps(
   person: Person,
   settings: Settings,
   orders: readonly Order[],
-  invite?: Invite,
+  invite: Invite,
 ): WriteOp[] {
   const { id, uid } = person;
-  if (!uid || !settings.people.some((entry) => entry.id === id && entry.uid === uid)) {
+  const grant = uid && settings.grants?.[uid];
+  if (!uid || !grant || grant.personId !== id) {
     throw new AccessError('This person has no access to revoke.');
   }
   if (
-    invite &&
-    (invite.ownerUid !== ownerUid ||
-      invite.status !== 'approved' ||
-      invite.personId !== id ||
-      invite.claimedUid !== uid)
+    invite.ownerUid !== ownerUid ||
+    !hasApprovedGrant(invite) ||
+    invite.personId !== id ||
+    invite.claimedUid !== uid ||
+    invite.approvedRevision !== grant.revision
   ) {
     throw new AccessError('This invite cannot be revoked.');
   }
+  const grantKey = String(grant.revision);
   const affected = orders.filter(
-    (order) => order.ownerUid === ownerUid && order.viewerUids?.includes(uid),
+    (order) => order.ownerUid === ownerUid && order.viewerGrants?.includes(grantKey),
   );
-  checkBatch(affected, invite ? 2 : 1);
-  const people = settings.people.map((entry) => {
-    if (entry.id !== id) return entry;
-    const unlinked = { ...entry };
-    delete unlinked.uid;
-    return unlinked;
-  });
+  checkBatch(affected, 2);
+  const grants = { ...settings.grants };
+  delete grants[uid];
   return [
-    { kind: 'set', path: 'users/' + ownerUid, merge: true, data: { people, v: 1 } },
+    updateInvite(invite, { status: 'revoked', approvedRevision: grant.revision }),
+    {
+      kind: 'update',
+      path: 'users/' + ownerUid,
+      fields: {
+        grants,
+        accessRevision: (settings.accessRevision ?? 0) + 1,
+        accessInviteCode: invite.code,
+      },
+    },
     ...affected.map((order): WriteOp => ({
       kind: 'update',
       path: 'orders/' + order.id,
       fields: {
         viewerUids: arrayRemove(uid),
+        viewerGrants: arrayRemove(grantKey),
         ...(order.people?.[id]?.uid === uid ? { ['people.' + id + '.uid']: deleteField() } : {}),
       },
     })),
-    ...(invite ? [updateInvite(invite, { status: 'revoked' })] : []),
   ];
 }

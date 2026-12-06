@@ -11,7 +11,7 @@ export function saveFirstPlannedOrderOps(
   options: Parameters<typeof saveOrderOps>[3],
 ): WriteOp[] {
   return [
-    ...savePeopleOps(uid, people, selfId),
+    ...savePeopleOps(uid, people, selfId, options.access?.accessRevision),
     ...saveOrderOps(uid, order, selfId, { ...options, people }),
   ];
 }

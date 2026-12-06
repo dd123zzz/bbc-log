@@ -32,7 +32,12 @@ it('returns settings, order, and shelf bag writes for the first planned order', 
     existingBags: [],
   });
   expect(ops).toMatchObject([
-    { kind: 'set', path: 'users/owner', merge: true, data: { selfId: 'me', people, v: 1 } },
+    {
+      kind: 'set',
+      path: 'users/owner',
+      merge: true,
+      data: { directory: { selfId: 'me', people, accessRevision: 0 }, v: 1 },
+    },
     { kind: 'set', path: 'orders/plan', data: { title: 'Plan' } },
     {
       kind: 'set',

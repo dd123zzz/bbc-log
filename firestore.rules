@@ -1,5 +1,5 @@
 // App write | Path | Fields written | Allow condition
-// savePeopleOps (including People setup) | users/{uid} | people, selfId, v | owner + validSettings
+// savePeopleOps (including People setup) | users/{uid} | directory, v | owner + current directory revision
 // saveThemeOps | users/{uid} | theme, v | owner + validSettings
 // importBatches | users/{uid}/bags/{bagId} | full Bag, including optional seq | owner + validBag (id == bagId)
 // editBag | users/{uid}/bags/{bagId} | roastDate, note | owner + validBag (id == bagId)
@@ -8,18 +8,18 @@
 // freeze | users/{uid}/bags/{bagId} | portions.{id} | owner + validBag (id == bagId)
 // deleteEntry | users/{uid}/bags/{bagId} | consumedG, portions.{id}.consumedG or delete portions.{id} | owner + validBag (id == bagId)
 // logBrew, correctWeight, freeze, deleteEntry | users/{uid}/logs/{month} | entries, v | owner + validMonthLog
-// saveOrderOps | orders/{id} | full Order (including people and viewerUids) | owner + validOrder (id == doc id), ownerUid fixed on update
+// saveOrderOps | orders/{id} | full Order | owner + valid shape, current access revision and next edit revision
 // saveOrderOps | users/{uid}/bags/{bagId} | full Bag on create, grams/costCents/orderRef/name/roaster on update | owner + validBag (id == bagId)
 // saveOrderOps | users/{uid}/bags/{bagId} | delete removed order bag | owner delete
 // saveFirstPlannedOrderOps | same paths and fields as savePeopleOps + saveOrderOps | same conditions in one batch
 // recordPaymentOps, deletePaymentOps, settlePairOps | orders/{id} | payments | owner + validOrder (id == doc id), ownerUid fixed
 // createInviteOps | invites/{code} | full open Invite, no claim fields | owner + validInvite (code == doc id)
-// claimInviteOps | invites/{code} | status, claimedUid, claimedEmail | open invite, signed-in non-owner claims as self
-// approveInviteOps, rejectInviteOps | invites/{code} | status | owner decides a claimed invite
-// reopenInviteOps | invites/{code} | status, delete claimedUid and claimedEmail | owner reopens claimed, rejected, or revoked
+// claimInviteOps | invites/{code} | status, claimedUid, claimedEmail, claimVersion | non-owner claims with their account UID and token email
+// approveInviteOps, rejectInviteOps | invites/{code} | status and approval revision | owner decides a claimed invite
+// reopenInviteOps | invites/{code} | status, clear claim and approval | owner reopens inactive or legacy unbound invites
 // cancelInviteOps | invites/{code} | delete open invite | owner delete
-// approveInviteOps, revokeAccessOps | users/{uid} | people, v | owner + validSettings
-// approveInviteOps, revokeAccessOps | orders/{id} | viewerUids, people.{personId}.uid | owner + validOrder (id == doc id), ownerUid fixed
+// approveInviteOps, revokeAccessOps | users/{uid} | grants, accessRevision, accessInviteCode | one UID and matching invite transition
+// approveInviteOps, revokeAccessOps | orders/{id} | viewerUids, viewerGrants, people.{personId}.uid | owner + valid shape
 // revokeAccessOps | invites/{code} | status | owner revokes an approved invite
 
 rules_version = '2';
@@ -30,14 +30,77 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid == uid;
     }
 
-    // Settings builders merge partial documents. A first theme write can precede People setup.
+    function settingsPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function invitePath(code) {
+      return /databases/$(database)/documents/invites/$(code);
+    }
+
+    function accessRevision(d) {
+      return d.get('accessRevision', 0);
+    }
+
+    function validRevision(value) {
+      return value is int && value > 0 && value <= 9007199254740991;
+    }
+
+    function grants(d) {
+      return d.get('grants', {});
+    }
+
     function validSettings(d) {
-      return d.keys().hasOnly(['people', 'selfId', 'rollingMonths', 'theme', 'v'])
+      return d.keys().hasOnly([
+        'people', 'selfId', 'directory', 'rollingMonths', 'theme', 'v',
+        'grants', 'accessRevision', 'accessInviteCode'
+      ])
         && d.v == 1
         && (!('people' in d) || d.people is list)
         && (!('selfId' in d) || d.selfId is string)
         && (!('rollingMonths' in d) || d.rollingMonths is int)
         && (!('theme' in d) || d.theme in ['system', 'light', 'dark']);
+    }
+
+    function ordinarySettingsWrite(before, after) {
+      let changed = after.diff(before).affectedKeys();
+      return changed.hasOnly(['directory', 'theme', 'rollingMonths', 'v'])
+        && (!changed.hasAny(['directory'])
+          || (after.directory is map
+            && after.directory.keys().hasOnly(['people', 'selfId', 'accessRevision'])
+            && after.directory.people is list && after.directory.selfId is string
+            && after.directory.accessRevision == accessRevision(before)));
+    }
+
+    function grantMatches(settings, invite) {
+      return grants(settings).get(invite.claimedUid, null) == {
+        'personId': invite.personId,
+        'revision': invite.approvedRevision
+      };
+    }
+
+    function matchingGrantChange(before, after, oldInvite, newInvite) {
+      return newInvite.ownerUid == request.auth.uid
+        && boundClaim(newInvite)
+        && grants(after).diff(grants(before)).affectedKeys().hasOnly([newInvite.claimedUid])
+        && ((oldInvite.status == 'claimed' && newInvite.status == 'approved'
+            && !(newInvite.claimedUid in grants(before))
+            && newInvite.approvedRevision == accessRevision(after)
+            && grantMatches(after, newInvite))
+          || (oldInvite.status == 'approved' && newInvite.status == 'revoked'
+            && grantMatches(before, oldInvite)
+            && !(oldInvite.claimedUid in grants(after))));
+    }
+
+    function accessSettingsWrite(before, after) {
+      return after.diff(before).affectedKeys().hasOnly(['grants', 'accessRevision', 'accessInviteCode'])
+        && validRevision(after.accessRevision)
+        && after.accessRevision == accessRevision(before) + 1
+        && validInviteCode(after.accessInviteCode)
+        && matchingGrantChange(
+          before, after, get(invitePath(after.accessInviteCode)).data,
+          getAfter(invitePath(after.accessInviteCode)).data
+        );
     }
 
     function validOrderRef(ref) {
@@ -91,10 +154,13 @@ service cloud.firestore {
     function validOrder(id, d, legacy) {
       return d.keys().hasOnly([
         'id', 'ownerUid', 'viewerUids', 'viewerEmails', 'title', 'date', 'currency', 'fxRate', 'tariffPct',
-        'items', 'extras', 'participants', 'people', 'alloc', 'payments', 'v'
+        'items', 'extras', 'participants', 'people', 'alloc', 'payments', 'v',
+        'viewerGrants', 'accessRevision', 'editRevision'
       ])
         && d.id == id && d.ownerUid is string
-        && (('viewerUids' in d) ? validViewerUids(d.viewerUids) : (legacy && 'viewerEmails' in d))
+        && (('viewerUids' in d) ? (validViewerUids(d.viewerUids) && distinct(d.viewerUids))
+          : (legacy && 'viewerEmails' in d))
+        && (!('viewerGrants' in d) || (validViewerUids(d.viewerGrants) && distinct(d.viewerGrants)))
         && (!('viewerEmails' in d) || validViewerUids(d.viewerEmails))
         && d.title is string && d.date is string && d.currency is string
         && d.fxRate is number && d.tariffPct is number
@@ -104,43 +170,89 @@ service cloud.firestore {
         && d.v == 1;
     }
 
-    function isApprovedViewer() {
+    function distinct(values) {
+      return values.toSet().size() == values.size();
+    }
+
+    function hasViewerGrant(order, grant) {
+      return grant != null && string(grant.revision) in order.viewerGrants;
+    }
+
+    // Partner queries pin ownerUid and array-contains the current revision from that owner's grant.
+    function isApprovedViewer(order) {
       return request.auth != null
-        && request.auth.uid in resource.data.viewerUids;
+        && hasViewerGrant(order, grants(get(settingsPath(order.ownerUid)).data).get(request.auth.uid, null));
+    }
+
+    function currentOrderEdit(d, previousRevision) {
+      return validRevision(d.editRevision) && d.editRevision == previousRevision + 1
+        && 'viewerGrants' in d
+        && d.accessRevision == accessRevision(getAfter(settingsPath(d.ownerUid)).data);
+    }
+
+    function validInviteCode(code) {
+      return code is string && code.matches('^[0-9A-HJKMNP-TV-Z]{12}$');
     }
 
     function validOpenInvite(code, d) {
       return d.keys().hasOnly(['code', 'ownerUid', 'ownerName', 'personId', 'personName', 'status', 'createdAt', 'v'])
-        && d.code == code && code.matches('^[0-9A-HJKMNP-TV-Z]{12}$')
+        && d.code == code && validInviteCode(code)
         && isOwner(d.ownerUid)
         && d.ownerName is string && d.personId is string && d.personName is string
         && d.status == 'open' && d.createdAt is string && d.v == 1;
     }
 
+    function boundClaim(d) {
+      return validRevision(d.get('claimVersion', 0))
+        && d.claimedUid is string && d.claimedUid != d.ownerUid
+        && d.claimedEmail is string && d.claimedEmail != '';
+    }
+
     function isInviteClaim(before, after) {
       return request.auth != null && request.auth.uid != before.ownerUid
         && before.status == 'open' && after.status == 'claimed'
-        && after.claimedUid == request.auth.uid
-        && (!('claimedEmail' in after) || after.claimedEmail is string)
-        && after.diff(before).affectedKeys().hasOnly(['status', 'claimedUid', 'claimedEmail']);
+        && boundClaim(after) && after.claimedUid == request.auth.uid
+        && request.auth.token.email is string
+        && after.claimedEmail == request.auth.token.email.trim().lower()
+        && after.claimVersion == before.get('claimVersion', 0) + 1
+        && after.diff(before).affectedKeys().hasOnly(['status', 'claimedUid', 'claimedEmail', 'claimVersion']);
+    }
+
+    function companionSettingsChange(invite, approving) {
+      let ref = settingsPath(invite.ownerUid);
+      let before = get(ref).data;
+      let after = getAfter(ref).data;
+      return after.accessInviteCode == invite.code
+        && accessRevision(after) == accessRevision(before) + 1
+        && (approving ? grantMatches(after, invite)
+          : (grantMatches(before, invite) && !(invite.claimedUid in grants(after))));
     }
 
     function isOwnerInviteUpdate(before, after) {
       let changed = after.diff(before).affectedKeys();
-      return isOwner(before.ownerUid) && after.ownerUid == before.ownerUid
+      return isOwner(before.ownerUid)
         && (
-          (before.status in ['claimed', 'rejected', 'revoked'] && after.status == 'open'
-            && !('claimedUid' in after) && !('claimedEmail' in after)
-            && changed.hasOnly(['status', 'claimedUid', 'claimedEmail']))
-          || (changed.hasOnly(['status'])
-            && ((before.status == 'claimed' && after.status in ['approved', 'rejected'])
-              || (before.status == 'approved' && after.status == 'revoked')))
+          (after.status == 'open'
+            && (before.status in ['claimed', 'rejected', 'revoked']
+              || (before.status == 'approved' && !('approvedRevision' in before)))
+            && !after.keys().hasAny(['claimedUid', 'claimedEmail', 'approvedRevision'])
+            && changed.hasOnly(['status', 'claimedUid', 'claimedEmail', 'approvedRevision']))
+          || (before.status == 'claimed' && after.status == 'rejected' && changed.hasOnly(['status']))
+          || (before.status == 'claimed' && after.status == 'approved'
+            && changed.hasOnly(['status', 'approvedRevision']) && boundClaim(before)
+            && validRevision(after.approvedRevision) && companionSettingsChange(after, true))
+          || (before.status == 'approved' && after.status == 'revoked'
+            && changed.hasOnly(['status']) && boundClaim(before) && companionSettingsChange(before, false))
         );
     }
 
     match /users/{uid} {
-      allow delete: if isOwner(uid);
-      allow create, update: if isOwner(uid) && validSettings(request.resource.data);
+      allow delete: if isOwner(uid) && accessRevision(resource.data) == 0;
+      allow create: if isOwner(uid) && validSettings(request.resource.data)
+        && ordinarySettingsWrite({}, request.resource.data);
+      allow update: if isOwner(uid) && validSettings(request.resource.data)
+        && (ordinarySettingsWrite(resource.data, request.resource.data)
+          || accessSettingsWrite(resource.data, request.resource.data));
 
       match /{document=**} {
         allow read: if isOwner(uid);
@@ -158,12 +270,20 @@ service cloud.firestore {
     }
 
     match /orders/{id} {
-      allow read: if resource == null || isOwner(resource.data.ownerUid) || isApprovedViewer();
+      allow get: if resource == null || isOwner(resource.data.ownerUid) || isApprovedViewer(resource.data);
+      allow list: if isOwner(resource.data.ownerUid) || isApprovedViewer(resource.data);
       allow create: if isOwner(request.resource.data.ownerUid)
-        && validOrder(id, request.resource.data, false);
+        && validOrder(id, request.resource.data, false) && currentOrderEdit(request.resource.data, 0);
       allow update: if isOwner(resource.data.ownerUid)
         && request.resource.data.ownerUid == resource.data.ownerUid
-        && validOrder(id, request.resource.data, !('viewerUids' in resource.data));
+        && validOrder(id, request.resource.data, !('viewerUids' in resource.data))
+        && (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['payments'])
+          // Cached order grant keys cannot confer access without the canonical current grant.
+          // The access fan-out uses no per-order document reads and leaves order edits intact.
+          || request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['viewerUids', 'viewerGrants', 'people'])
+          || (request.resource.data.payments == resource.data.payments
+            && currentOrderEdit(request.resource.data, resource.data.get('editRevision', 0))));
       allow delete: if isOwner(resource.data.ownerUid);
     }
 
@@ -173,7 +293,8 @@ service cloud.firestore {
       allow create: if validOpenInvite(code, request.resource.data);
       allow update: if isInviteClaim(resource.data, request.resource.data)
         || isOwnerInviteUpdate(resource.data, request.resource.data);
-      allow delete: if isOwner(resource.data.ownerUid);
+      allow delete: if isOwner(resource.data.ownerUid)
+        && (resource.data.status != 'approved' || !('approvedRevision' in resource.data));
     }
   }
 }

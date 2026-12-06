@@ -4,6 +4,7 @@ import { Button } from '../components/index.ts';
 import { useDoc, useRepo } from '../data/RepoProvider.tsx';
 import { useClaimedInvites } from '../hooks/useInvites.ts';
 import { canClaim, claimInviteOps, isInviteCode, normalizeCode } from '../lib/access/index.ts';
+import { hasApprovedGrant, hasBoundClaim } from '../lib/access/grants.ts';
 import type { Invite } from '../types.ts';
 import { ErrorText, Field } from './sheets/fields.tsx';
 
@@ -81,11 +82,13 @@ export default function JoinLedger() {
               From {entry.ownerName}, as {entry.personName}
             </p>
             <p>
-              {entry.status === 'claimed'
-                ? `Waiting for ${entry.ownerName} to approve`
-                : entry.status === 'approved'
-                  ? 'Approved'
-                  : 'Not approved'}
+              {hasApprovedGrant(entry)
+                ? 'Approved'
+                : entry.status === 'claimed' && hasBoundClaim(entry)
+                  ? `Waiting for ${entry.ownerName} to approve`
+                  : entry.status === 'claimed' || entry.status === 'approved'
+                    ? 'Ask the owner to reopen the invite, then enter the code again.'
+                    : 'Not approved'}
             </p>
           </div>
         ))}

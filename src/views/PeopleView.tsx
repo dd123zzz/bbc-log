@@ -8,6 +8,7 @@ import { useOwnerInvites } from '../hooks/useInvites.ts';
 import { useOrders } from '../hooks/useOrders.ts';
 import { usePeopleSetup } from '../hooks/usePeople.ts';
 import { makeUsageCtx } from '../hooks/useUsage.ts';
+import { hasApprovedGrant } from '../lib/access/grants.ts';
 import { savePeopleOps } from '../lib/writes/settings.ts';
 import type { Invite, Person } from '../types.ts';
 import PeopleAccess from './PeopleAccess.tsx';
@@ -141,13 +142,12 @@ function inviteForPerson(invites: Invite[], person: Person) {
     .filter((invite) => invite.personId === person.id)
     .toSorted((a, b) => b.createdAt.localeCompare(a.createdAt));
   if (person.uid) {
-    return matching.find(
-      (invite) => invite.status === 'approved' && invite.claimedUid === person.uid,
-    );
+    return matching.find((invite) => hasApprovedGrant(invite) && invite.claimedUid === person.uid);
   }
   return (
     matching.find((invite) => invite.status === 'claimed') ??
     matching.find((invite) => invite.status === 'open') ??
+    matching.find((invite) => invite.status === 'approved' && !hasApprovedGrant(invite)) ??
     matching.find((invite) => invite.status === 'rejected' || invite.status === 'revoked')
   );
 }
@@ -232,6 +232,7 @@ export default function PeopleView() {
                   key={entry.id}
                   person={entry}
                   settings={settings}
+                  orders={orders}
                   invite={inviteForPerson(invites, entry)}
                   ownerUid={uid}
                   ownerName={ownerName}
@@ -252,16 +253,16 @@ export default function PeopleView() {
           onClose={() => setEdit(null)}
           onSave={async (fields) => {
             const id = person?.id ?? makeUsageCtx(uid).newId();
-            const next = { id, ...fields, ...(person?.uid ? { uid: person.uid } : {}) };
+            const next = { id, ...fields };
             const people = person
               ? settings.people.map((entry) => (entry.id === id ? next : entry))
               : [...settings.people, next];
-            await repo.commit(savePeopleOps(uid, people, selfId));
+            await repo.commit(savePeopleOps(uid, people, selfId, settings.accessRevision));
           }}
           onRemove={async () => {
             if (!person || isSelf || removalBlocked) return;
             const people = settings.people.filter((entry) => entry.id !== person.id);
-            await repo.commit(savePeopleOps(uid, people, selfId));
+            await repo.commit(savePeopleOps(uid, people, selfId, settings.accessRevision));
           }}
         />
       )}

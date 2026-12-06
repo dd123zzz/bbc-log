@@ -18,7 +18,7 @@ import {
 import { saveFirstPlannedOrderOps } from '../lib/planner/save.ts';
 import { overrideAlloc, personShares, saveOrderOps } from '../lib/splits/index.ts';
 import { ensureSelf } from '../lib/writes/settings.ts';
-import type { Bag, Order, Person } from '../types.ts';
+import type { Bag, Order, Person, Settings } from '../types.ts';
 import { OrderSharesTable } from './OrderSharesTable.tsx';
 import { ErrorText, Field } from './sheets/fields.tsx';
 import './views.css';
@@ -174,6 +174,7 @@ function Editor({
   initialOrder,
   planAlreadySaved,
   setupPeople,
+  access,
   people,
   selfId,
   bags,
@@ -182,6 +183,7 @@ function Editor({
   initialOrder: Order | null;
   planAlreadySaved: boolean;
   setupPeople: boolean;
+  access: Pick<Settings, 'accessRevision' | 'grants'>;
   people: Person[];
   selfId: string;
   bags: Bag[];
@@ -340,6 +342,7 @@ function Editor({
         newBagId: newId,
         existingBags: bags.filter((bag) => bag.orderRef?.orderId === id),
         people,
+        access,
       };
       await repo.commit(
         setupPeople
@@ -566,6 +569,7 @@ export default function OrderEditorView() {
         initialOrder={initialOrder}
         planAlreadySaved={planAlreadySaved}
         setupPeople={setupPeople}
+        access={readyPeople}
         people={readyPeople.people}
         selfId={readyPeople.selfId}
         bags={bags}

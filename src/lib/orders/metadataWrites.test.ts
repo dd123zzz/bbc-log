@@ -13,7 +13,7 @@ describe('people writes', () => {
         kind: 'set',
         path: 'users/demo',
         merge: true,
-        data: { people: [me, friend], selfId: 'A', v: 1 },
+        data: { directory: { people: [me, friend], selfId: 'A', accessRevision: 0 }, v: 1 },
       },
     ]);
   });

@@ -199,12 +199,21 @@ describe('splits', () => {
     expect(bags.reduce((sum, bag) => sum + bag.costCents, 0)).toBe(2368);
     const ops = saveOrderOps('u', order1, 'A', { ...opts, existingBags: [] });
     expect(ops).toEqual([
-      { kind: 'set', path: 'orders/order-1', data: order1 },
+      {
+        kind: 'set',
+        path: 'orders/order-1',
+        data: { ...order1, viewerGrants: [], accessRevision: 0, editRevision: 1 },
+      },
       { kind: 'set', path: 'users/u/bags/bag-X', data: bags[0], merge: true },
       { kind: 'set', path: 'users/u/bags/bag-Y', data: bags[1], merge: true },
     ]);
     const store = applyOps(new Map(), ops, '2026-12-04T12:00:00Z');
-    expect(store.get('orders/order-1')).toEqual(order1);
+    expect(store.get('orders/order-1')).toEqual({
+      ...order1,
+      viewerGrants: [],
+      accessRevision: 0,
+      editRevision: 1,
+    });
     expect(store.get('users/u/bags/bag-X')).toEqual(bags[0]);
     expect(store.get('users/u/bags/bag-Y')).toEqual(bags[1]);
   });

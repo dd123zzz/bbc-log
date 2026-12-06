@@ -47,11 +47,18 @@ it('prompts a new account to join and tracks the owner’s decision', async () =
     {
       kind: 'update',
       path,
-      fields: { status: 'claimed', claimedUid: 'demo', claimedEmail: 'demo@example.com' },
+      fields: {
+        status: 'claimed',
+        claimedUid: 'demo',
+        claimedEmail: 'demo@example.com',
+        claimVersion: 1,
+      },
     },
   ]);
 
-  await act(() => repo.commit([{ kind: 'update', path, fields: { status: 'approved' } }]));
+  await act(() =>
+    repo.commit([{ kind: 'update', path, fields: { status: 'approved', approvedRevision: 1 } }]),
+  );
   expect(await screen.findByText('Approved')).toBeTruthy();
   await act(() => repo.commit([{ kind: 'update', path, fields: { status: 'revoked' } }]));
   expect(await screen.findByText('Not approved')).toBeTruthy();

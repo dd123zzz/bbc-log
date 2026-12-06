@@ -1,9 +1,15 @@
 import type { WriteOp } from '../../data/repo.ts';
 import type { Person, Settings, ThemePref } from '../../types.ts';
 
-export function savePeopleOps(uid: string, people: Person[], selfId: string): WriteOp[] {
+export function savePeopleOps(
+  uid: string,
+  people: Person[],
+  selfId: string,
+  accessRevision = 0,
+): WriteOp[] {
   const ids = new Set<string>();
-  const normalizedPeople = people.map(({ email, ...person }) => {
+  const normalizedPeople = people.map(({ id, name, initials, email }) => {
+    const person = { id, name, initials };
     if (!person.name.trim()) throw new Error('Enter a name');
     if (ids.has(person.id)) throw new Error('Duplicate person ID');
     ids.add(person.id);
@@ -21,7 +27,7 @@ export function savePeopleOps(uid: string, people: Person[], selfId: string): Wr
       kind: 'set',
       path: 'users/' + uid,
       merge: true,
-      data: { people: normalizedPeople, selfId, v: 1 },
+      data: { directory: { people: normalizedPeople, selfId, accessRevision }, v: 1 },
     },
   ];
 }

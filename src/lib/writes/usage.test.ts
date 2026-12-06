@@ -281,3 +281,30 @@ describe('planImport', () => {
     expect(r.skipped).toHaveLength(0);
   });
 });
+
+it('allows each usage action at 1,999 entries, then requires freeing space in that month', () => {
+  const current = bag();
+  const appenders = [
+    (ctx: UsageCtx) => logBrew(ctx, current, { grams: 15 }),
+    (ctx: UsageCtx) => correctWeight(ctx, current, { measuredG: 700 }),
+    (ctx: UsageCtx) => freeze(ctx, current, { portions: [25, 25] }),
+  ];
+  for (const append of appenders) {
+    expect(append({ ...mkCtx(), monthEntryCount: 1999 })).toHaveLength(2);
+    for (const monthEntryCount of [2000, 2001]) {
+      expect(() => append({ ...mkCtx(), monthEntryCount })).toThrow(
+        'The 2026-12 usage log is full',
+      );
+    }
+  }
+  const ctx = { ...mkCtx(), monthEntryCount: 2000 };
+  const entry: LogEntry = {
+    id: 'used',
+    at: ctx.nowIso,
+    bagId: current.id,
+    kind: 'brew',
+    grams: 15,
+  };
+  expect(deleteEntry(ctx, current, entry, '2026-12', [entry])).toHaveLength(2);
+  expect(correctWeight(ctx, current, { measuredG: current.grams })).toEqual([]);
+});
