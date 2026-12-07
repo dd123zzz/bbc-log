@@ -4,6 +4,7 @@ import { Button, Card, LargeTitle, ListGroup, ListRow, Sheet } from '../componen
 import { useOrderBalances } from '../hooks/useOrderBalances.ts';
 import { usePaymentCommit } from '../hooks/usePaymentCommit.ts';
 import { usePeople } from '../hooks/usePeople.ts';
+import { useSharedBalances } from '../hooks/useSharedBalances.ts';
 import { formatCents } from '../lib/format/index.ts';
 import {
   pairBalances,
@@ -11,7 +12,8 @@ import {
   settlePairOps,
   type PairBalance,
 } from '../lib/settle/index.ts';
-import { BalanceTable, MyNet } from './BalanceTable.tsx';
+import { balanceAmountsFor, sumBalanceAmounts } from '../lib/settle/balanceSummary.ts';
+import { BalanceSummary, BalanceTable } from './BalanceTable.tsx';
 import { PartnerBalances } from './PartnerBalances.tsx';
 import { ErrorText } from './sheets/fields.tsx';
 import { paymentCents } from './sheets/helpers.ts';
@@ -59,8 +61,16 @@ export default function BalancesView() {
   }
   const name = (id: string) => names.get(id) ?? 'Unknown';
   const pairs = pairBalances(validOrders, peopleOrder);
+  const shared = useSharedBalances();
   const failure = error ?? peopleError;
   const ready = !loading && !peopleLoading && !failure;
+  const balancesLoading = loading || peopleLoading || shared.loading;
+  const incomplete =
+    hasInvalidOrders ||
+    shared.incomplete ||
+    (validOrders.length > 0 && !selfId) ||
+    Boolean(failure || shared.error);
+  const amounts = sumBalanceAmounts([balanceAmountsFor(selfId, totals, pairs), shared.amounts]);
   const even = selection?.amountCents === 0;
   const bothWays = selection?.orders.some(({ from }) => from !== selection.from) ?? false;
 
@@ -108,6 +118,12 @@ export default function BalancesView() {
         ‹ Orders
       </Link>
       <LargeTitle title="Balances" />
+      {!balancesLoading && (
+        <Card className="balances-card balances-card--summary">
+          <BalanceSummary {...amounts} incomplete={incomplete} />
+          {incomplete && <p className="hint">Some balances couldn&apos;t be included.</p>}
+        </Card>
+      )}
       {failure && (
         <p role="alert" className="banner">
           {failure.message}
@@ -116,15 +132,12 @@ export default function BalancesView() {
       {(loading || peopleLoading) && <p className="empty">Loading…</p>}
       {ready && (
         <>
-          <Card className="balances-card balances-card--summary">
-            <MyNet net={selfId && Object.hasOwn(totals, selfId) ? totals[selfId] : 0} />
-            {hasInvalidOrders && <p className="hint">Some orders couldn't be included.</p>}
-          </Card>
-          <h2 className="section-title">Per-person balances</h2>
+          <h2 className="section-title">Your own orders</h2>
+          <h3 className="section-title">Per-person balances</h3>
           <BalanceTable label="Per-person balances" ids={peopleOrder} names={names} nets={totals} />
-          <h2 className="section-title" id="settle-up-heading">
+          <h3 className="section-title" id="settle-up-heading">
             Settle up
-          </h2>
+          </h3>
           {pairs.length ? (
             <Card>
               <ListGroup aria-labelledby="settle-up-heading">
@@ -169,7 +182,7 @@ export default function BalancesView() {
           )}
         </>
       )}
-      <PartnerBalances />
+      <PartnerBalances groups={shared.groups} loading={shared.loading} error={shared.error} />
       <Sheet
         open={selection !== null}
         title={even ? 'Close out' : 'Record payment'}

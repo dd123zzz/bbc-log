@@ -1,5 +1,6 @@
 import { Card } from '../components/index.ts';
 import { formatCents } from '../lib/format/index.ts';
+import type { BalanceAmounts } from '../lib/settle/balanceSummary.ts';
 import './orders.css';
 
 export function BalanceTable({
@@ -53,5 +54,22 @@ export function MyNet({ net, settled = 'All settled' }: { net: number; settled?:
           ? 'You owe ' + formatCents(-net)
           : settled}
     </strong>
+  );
+}
+
+export function BalanceSummary({
+  owesCents,
+  owedCents,
+  incomplete,
+}: BalanceAmounts & { incomplete: boolean }) {
+  if (owesCents && owedCents) {
+    return (
+      <strong className="tabular">
+        You owe {formatCents(owesCents)} · You&apos;re owed {formatCents(owedCents)}
+      </strong>
+    );
+  }
+  return (
+    <MyNet net={owedCents - owesCents} settled={incomplete ? 'Balances unavailable' : undefined} />
   );
 }

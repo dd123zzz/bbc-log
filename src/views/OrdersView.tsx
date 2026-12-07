@@ -2,24 +2,37 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Card, LargeTitle, ListGroup, ListRow } from '../components/index.ts';
 import { PlusIcon } from '../components/icons.tsx';
 import { useOrderBalances } from '../hooks/useOrderBalances.ts';
-import { useSharedOrders } from '../hooks/useOrders.ts';
+import { useSharedBalances } from '../hooks/useSharedBalances.ts';
 import { usePeople } from '../hooks/usePeople.ts';
 import { formatCents } from '../lib/format/index.ts';
-import { MyNet } from './BalanceTable.tsx';
+import { balanceAmountsFor, sumBalanceAmounts } from '../lib/settle/balanceSummary.ts';
+import { pairBalances } from '../lib/settle/index.ts';
+import { BalanceSummary, MyNet } from './BalanceTable.tsx';
 import './order-plan.css';
 import './views.css';
 
 export default function OrdersView() {
   const navigate = useNavigate();
-  const { rows, totals, loading, error, hasInvalidOrders } = useOrderBalances();
-  const shared = useSharedOrders();
+  const { rows, validOrders, totals, loading, error, hasInvalidOrders } = useOrderBalances();
+  const shared = useSharedBalances();
   const {
     settings: { selfId },
     loading: peopleLoading,
+    error: peopleError,
   } = usePeople();
   const sorted = rows.toSorted((a, b) =>
     String(b.order.date ?? '').localeCompare(String(a.order.date ?? '')),
   );
+  const amounts = sumBalanceAmounts([
+    balanceAmountsFor(selfId, totals, pairBalances(validOrders, [])),
+    shared.amounts,
+  ]);
+  const incomplete =
+    hasInvalidOrders ||
+    shared.incomplete ||
+    (validOrders.length > 0 && !selfId) ||
+    Boolean(error || peopleError || shared.error);
+  const balancesLoading = loading || peopleLoading || shared.loading;
   return (
     <>
       <LargeTitle
@@ -27,14 +40,13 @@ export default function OrdersView() {
         action={{ label: 'New order', icon: <PlusIcon />, onClick: () => navigate('/orders/new') }}
       />
       <div className="orders-overview">
-        {!loading && !peopleLoading && !error && (
+        {!balancesLoading && (
           <Card className="balances-card">
             <Link to="/balances" className="balances-card__link">
-              <span>Balances</span>{' '}
-              <MyNet net={selfId && Object.hasOwn(totals, selfId) ? totals[selfId] : 0} />
+              <span>Balances</span> <BalanceSummary {...amounts} incomplete={incomplete} />
               <span aria-hidden="true">›</span>
             </Link>
-            {hasInvalidOrders && <p className="hint">Some orders couldn't be included.</p>}
+            {incomplete && <p className="hint">Some balances couldn&apos;t be included.</p>}
           </Card>
         )}
         <Link className="btn btn--secondary" to="/orders/plan">

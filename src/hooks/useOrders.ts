@@ -15,39 +15,31 @@ export function useOrders() {
   return { orders, loading, error };
 }
 
-function useApprovedGrants() {
+function useApprovedInvites() {
   const { data, loading, error } = useClaimedInvites();
-  const grants = useMemo(
-    () =>
-      Object.values(data)
-        .filter(hasApprovedGrant)
-        .map(({ ownerUid, approvedRevision }) => [ownerUid, String(approvedRevision)] as const),
-    [data],
-  );
-  return { grants, loading, error };
+  const invites = useMemo(() => Object.values(data).filter(hasApprovedGrant), [data]);
+  return { invites, loading, error };
 }
 
 export function useOrder(id?: string) {
   const { user } = useAuth();
   const result = useDoc<Order>(id ? 'orders/' + id : null);
-  const invited = useApprovedGrants();
+  const approved = useApprovedInvites();
   const order = result.data;
   const shared = !!order && order.ownerUid !== user?.uid;
+  const invite = shared
+    ? approved.invites.find(
+        ({ ownerUid, approvedRevision }) =>
+          ownerUid === order.ownerUid && order.viewerGrants?.includes(String(approvedRevision)),
+      )
+    : undefined;
 
-  const data =
-    order &&
-    user &&
-    canReadOrder(order, user.uid) &&
-    (!shared ||
-      invited.grants.some(
-        ([owner, grant]) => owner === order.ownerUid && order.viewerGrants?.includes(grant),
-      ))
-      ? order
-      : null;
+  const data = order && user && canReadOrder(order, user.uid) && (!shared || invite) ? order : null;
   return {
     data,
-    loading: result.loading || (shared && invited.loading),
-    error: result.error ?? (shared ? invited.error : null),
+    sharedOwnerName: invite?.ownerName,
+    loading: result.loading || (shared && approved.loading),
+    error: result.error ?? (shared ? approved.error : null),
   };
 }
 
@@ -59,8 +51,10 @@ interface OrderList {
 export function useSharedOrders() {
   const uid = useAuth().user?.uid;
   const repo = useRepo();
-  const invited = useApprovedGrants();
-  const key = JSON.stringify(invited.grants);
+  const approved = useApprovedInvites();
+  const key = JSON.stringify(
+    approved.invites.map(({ ownerUid, approvedRevision }) => [ownerUid, String(approvedRevision)]),
+  );
   const [state, setState] = useState<{
     key: string;
     repo: Repo;
@@ -107,7 +101,8 @@ export function useSharedOrders() {
       : [];
   return {
     orders: lists.flatMap(({ orders }) => orders),
-    loading: invited.loading || lists.length < invited.grants.length,
-    error: invited.error ?? lists.find(({ error }) => error)?.error ?? null,
+    ownerNames: new Map(approved.invites.map(({ ownerUid, ownerName }) => [ownerUid, ownerName])),
+    loading: approved.loading || lists.length < approved.invites.length,
+    error: approved.error ?? lists.find(({ error }) => error)?.error ?? null,
   };
 }
