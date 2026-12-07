@@ -5,6 +5,7 @@ import {
   deleteField,
   doc,
   documentId,
+  getDocFromCache,
   getDocs,
   getDocsFromServer,
   increment,
@@ -15,9 +16,11 @@ import {
   writeBatch,
   type Firestore,
   type QuerySnapshot,
+  type WriteBatch,
 } from 'firebase/firestore';
 import { BatchError, MAX_BATCH_OPS, validatePath } from '../lib/writes/apply.ts';
 import { isSentinel } from '../lib/writes/ops.ts';
+import { PLAN_ALREADY_SAVED, withPlanSaveLock } from './planSaveLock.ts';
 import type { Repo, SnapshotMeta, Unsubscribe, WhereClause, WriteOp } from './repo.ts';
 
 type Fields = Record<string, unknown>;
@@ -108,8 +111,57 @@ export function createFirestoreRepo(db: Firestore): Repo {
     );
   }
 
+  function reportWriteError(error: unknown) {
+    for (const listener of listeners) report(error, listener);
+  }
+
+  async function commitPlan(batch: WriteBatch, path: string) {
+    validatePath(path, 'doc');
+    const ref = doc(db, path);
+    await withPlanSaveLock(path, async () => {
+      const previous = await getDocFromCache(ref).catch((error: unknown) => {
+        // Firestore also uses `unavailable` for IndexedDB failures. Only an uncached doc can be ignored.
+        if (
+          error instanceof Error &&
+          'code' in error &&
+          error.code === 'unavailable' &&
+          error.message.startsWith('Failed to get document from cache.')
+        ) {
+          return null;
+        }
+        throw error;
+      });
+      if (previous?.exists()) throw new Error(PLAN_ALREADY_SAVED);
+
+      // Release only once the order is visible in the shared cache, while still supporting offline writes.
+      let stop: Unsubscribe = () => {};
+      let queued = false;
+      try {
+        await new Promise<void>((resolve, reject) => {
+          stop = onSnapshot(
+            ref,
+            { ...metadata, source: 'cache' },
+            (snapshot) => {
+              if (snapshot.exists() && snapshot.metadata.hasPendingWrites) {
+                queued = true;
+                resolve();
+              }
+            },
+            reject,
+          );
+          void batch.commit().then(resolve, (error: unknown) => {
+            if (queued) reportWriteError(error);
+            else reject(error);
+          });
+        });
+      } finally {
+        stop();
+      }
+    });
+  }
+
   return {
-    async commit(ops: WriteOp[]) {
+    async commit(ops: WriteOp[], { ifAbsent } = {}) {
       if (ops.length > MAX_BATCH_OPS)
         throw new BatchError(`A batch can contain at most ${MAX_BATCH_OPS} operations`);
       const batch = writeBatch(db);
@@ -131,10 +183,9 @@ export function createFirestoreRepo(db: Firestore): Repo {
             break;
         }
       }
+      if (ifAbsent) return commitPlan(batch, ifAbsent);
       // Firestore queues the entire batch locally. Its promise waits for a server response.
-      void batch.commit().catch((error: unknown) => {
-        for (const listener of listeners) report(error, listener);
-      });
+      void batch.commit().catch(reportWriteError);
     },
 
     onWriteError(callback) {

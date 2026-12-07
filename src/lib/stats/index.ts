@@ -71,10 +71,18 @@ export function groupByName<T>(
   return m;
 }
 
-export function spendByRoaster(bags: Bag[]): NameSpend[] {
+function spendByName(bags: Bag[], nameOf: (bag: Bag) => string): NameSpend[] {
   const out: NameSpend[] = [];
-  for (const [key, g] of groupByName(bags, (b) => b.roaster)) {
+  for (const [key, g] of groupByName(bags, nameOf)) {
     out.push({ name: g.name, key, bags: g.items.length, cents: totalSpendCents(g.items) });
   }
   return out.sort((a, b) => b.cents - a.cents || a.name.localeCompare(b.name));
+}
+
+export function spendByRoaster(bags: Bag[]): NameSpend[] {
+  return spendByName(bags, (bag) => bag.roaster);
+}
+
+export function spendBySeller(bags: Bag[]): NameSpend[] {
+  return spendByName(bags, (bag) => bag.distributor);
 }

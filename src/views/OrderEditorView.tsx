@@ -1,7 +1,7 @@
 import { useState, type ComponentProps, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Button, Card, LargeTitle } from '../components/index.ts';
-import { useCollection, useRepo } from '../data/RepoProvider.tsx';
+import { useDoc, useRepo } from '../data/RepoProvider.tsx';
 import { useBags, useUid } from '../hooks/useBags.ts';
 import { useOrder } from '../hooks/useOrders.ts';
 import { usePeopleSetup } from '../hooks/usePeople.ts';
@@ -344,11 +344,11 @@ function Editor({
         people,
         access,
       };
-      await repo.commit(
-        setupPeople
-          ? saveFirstPlannedOrderOps(uid, orderToSave, selfId, people, options)
-          : saveOrderOps(uid, orderToSave, selfId, options),
-      );
+      const ops = setupPeople
+        ? saveFirstPlannedOrderOps(uid, orderToSave, selfId, people, options)
+        : saveOrderOps(uid, orderToSave, selfId, options);
+      if (initialOrder) await repo.commit(ops, { ifAbsent: `orders/${id}` });
+      else await repo.commit(ops);
       navigate('/orders/' + id, { replace: true });
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : 'Could not save order');
@@ -531,19 +531,11 @@ export default function OrderEditorView() {
   const plannedOrder = (state as { plannedOrder?: Order } | null)?.plannedOrder;
   const candidate = !id && plannedOrder?.ownerUid === uid ? plannedOrder : null;
   const {
-    data: matches,
+    data: savedPlan,
     loading: planLoading,
     error: planError,
-  } = useCollection<Order>(
-    candidate ? 'orders' : null,
-    candidate
-      ? [
-          ['ownerUid', '==', uid],
-          ['__id', '==', candidate.id],
-        ]
-      : undefined,
-  );
-  const planAlreadySaved = !!candidate && Object.hasOwn(matches, candidate.id);
+  } = useDoc<Order>(candidate ? 'orders/' + candidate.id : null);
+  const planAlreadySaved = savedPlan !== null;
   const initialOrder = planAlreadySaved ? null : candidate;
   const { data: order, loading: orderLoading, error: orderError } = useOrder(id);
   const found = !id || order?.ownerUid === uid;

@@ -1,17 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, Card, LargeTitle, ListGroup, ListRow, Sheet } from '../components/index.ts';
-import { useOrderBalances } from '../hooks/useOrderBalances.ts';
+import { useAccountBalances } from '../hooks/useAccountBalances.ts';
 import { usePaymentCommit } from '../hooks/usePaymentCommit.ts';
-import { usePeople } from '../hooks/usePeople.ts';
 import { formatCents } from '../lib/format/index.ts';
-import {
-  pairBalances,
-  pairOverpayMessage,
-  settlePairOps,
-  type PairBalance,
-} from '../lib/settle/index.ts';
-import { BalanceTable, MyNet } from './BalanceTable.tsx';
+import { pairOverpayMessage, settlePairOps, type PairBalance } from '../lib/settle/index.ts';
+import { BalanceSummary, BalanceTable } from './BalanceTable.tsx';
 import { PartnerBalances } from './PartnerBalances.tsx';
 import { ErrorText } from './sheets/fields.tsx';
 import { paymentCents } from './sheets/helpers.ts';
@@ -40,25 +34,28 @@ function sameDebts(a: PairBalance, b: PairBalance): boolean {
 }
 
 export default function BalancesView() {
-  const { validOrders, totals, hasInvalidOrders, error, loading } = useOrderBalances();
-  const { settings, loading: peopleLoading, error: peopleError } = usePeople();
+  const {
+    personal: { validOrders, totals, error, loading },
+    people: { settings, loading: peopleLoading, error: peopleError },
+    shared,
+    peopleOrder,
+    pairs,
+    amounts,
+    incomplete,
+    loading: balancesLoading,
+  } = useAccountBalances();
   const { commit, pending, error: commitError, clearError } = usePaymentCommit();
   const [selection, setSelection] = useState<PairBalance | null>(null);
   const [amount, setAmount] = useState('');
   const { selfId, people } = settings;
-  const peopleOrder = people.map(({ id }) => id).filter((id) => id !== selfId);
   const names = new Map(people.map(({ id, name }) => [id, name]));
   for (const order of validOrders.toSorted((a, b) => a.date.localeCompare(b.date))) {
     for (const id of order.participants) {
       if (order.people && Object.hasOwn(order.people, id)) names.set(id, order.people[id].name);
     }
   }
-  if (selfId) {
-    peopleOrder.unshift(selfId);
-    names.set(selfId, 'Me');
-  }
+  if (selfId) names.set(selfId, 'Me');
   const name = (id: string) => names.get(id) ?? 'Unknown';
-  const pairs = pairBalances(validOrders, peopleOrder);
   const failure = error ?? peopleError;
   const ready = !loading && !peopleLoading && !failure;
   const even = selection?.amountCents === 0;
@@ -108,6 +105,12 @@ export default function BalancesView() {
         ‹ Orders
       </Link>
       <LargeTitle title="Balances" />
+      {!balancesLoading && (
+        <Card className="balances-card balances-card--summary">
+          <BalanceSummary {...amounts} incomplete={incomplete} />
+          {incomplete && <p className="hint">Some balances couldn&apos;t be included.</p>}
+        </Card>
+      )}
       {failure && (
         <p role="alert" className="banner">
           {failure.message}
@@ -116,15 +119,12 @@ export default function BalancesView() {
       {(loading || peopleLoading) && <p className="empty">Loading…</p>}
       {ready && (
         <>
-          <Card className="balances-card balances-card--summary">
-            <MyNet net={selfId && Object.hasOwn(totals, selfId) ? totals[selfId] : 0} />
-            {hasInvalidOrders && <p className="hint">Some orders couldn't be included.</p>}
-          </Card>
-          <h2 className="section-title">Per-person balances</h2>
+          <h2 className="section-title">Your own orders</h2>
+          <h3 className="section-title">Per-person balances</h3>
           <BalanceTable label="Per-person balances" ids={peopleOrder} names={names} nets={totals} />
-          <h2 className="section-title" id="settle-up-heading">
+          <h3 className="section-title" id="settle-up-heading">
             Settle up
-          </h2>
+          </h3>
           {pairs.length ? (
             <Card>
               <ListGroup aria-labelledby="settle-up-heading">
@@ -169,7 +169,7 @@ export default function BalancesView() {
           )}
         </>
       )}
-      <PartnerBalances />
+      <PartnerBalances groups={shared.groups} loading={shared.loading} error={shared.error} />
       <Sheet
         open={selection !== null}
         title={even ? 'Close out' : 'Record payment'}

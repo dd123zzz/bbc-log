@@ -41,6 +41,16 @@ export function orderPeople(order: Order, settingsPeople: readonly Person[]): Pe
   });
 }
 
+export function sharedOrderPeople(order: Order, ownerName?: string): Person[] {
+  // Orders created by the editor and planner store the owner's participant first.
+  const people = orderPeople(order, []);
+  const owner = people[0];
+  if (owner && (!order.people?.[owner.id]?.name?.trim() || owner.name === 'Me')) {
+    people[0] = { ...owner, name: ownerName?.trim() || 'Order owner' };
+  }
+  return people;
+}
+
 const tenths = (grams: Grams): number => Math.round(grams * 10);
 const itemTenths = (item: OrderItem): number => tenths(item.bagGrams * item.qty);
 

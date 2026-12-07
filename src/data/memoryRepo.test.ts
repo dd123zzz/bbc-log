@@ -29,6 +29,40 @@ const mkRepo = (storage = stubStorage()) => ({
 });
 
 describe('memoryRepo atomic commit', () => {
+  it('prevents a second tab from overwriting a planned order or writing its bag', async () => {
+    const storage = stubStorage();
+    const first = mkRepo(storage).repo;
+    const second = mkRepo(storage).repo;
+    const orderPath = 'orders/plan';
+    const bagsPath = 'users/u1/bags';
+    const savedOrder = vi.fn();
+    second.subscribeDoc(orderPath, savedOrder);
+
+    await first.commit(
+      [
+        { kind: 'set', path: orderPath, data: { title: 'First save' } },
+        { kind: 'set', path: `${bagsPath}/first`, data: { grams: 100 } },
+      ],
+      { ifAbsent: orderPath },
+    );
+    await expect(
+      second.commit(
+        [
+          { kind: 'set', path: orderPath, data: { title: 'Stale draft' } },
+          { kind: 'set', path: `${bagsPath}/second`, data: { grams: 200 } },
+        ],
+        { ifAbsent: orderPath },
+      ),
+    ).rejects.toThrow('This plan was already saved.');
+
+    expect(storage.writes).toBe(1);
+    expect(await mkRepo(storage).repo.getCollection('orders')).toEqual({
+      plan: { title: 'First save' },
+    });
+    expect(await second.getCollection(bagsPath)).toEqual({ first: { grams: 100 } });
+    expect(savedOrder).toHaveBeenLastCalledWith({ title: 'First save' }, { fromCache: false });
+  });
+
   it('a failed batch leaves data and storage untouched and notifies nobody', async () => {
     const { repo, storage } = mkRepo();
     await repo.commit([{ kind: 'set', path: 'users/u1/bags/b1', data: { n: 1 } }]);

@@ -7,6 +7,7 @@ import { RepoProvider } from '../data/RepoProvider.tsx';
 import { createMemoryRepo } from '../data/memoryRepo.ts';
 import type { Repo } from '../data/repo.ts';
 import { paidOrder } from '../lib/settle/settleFixtures.ts';
+import { savePeopleOps } from '../lib/writes/settings.ts';
 import type { Invite, Order } from '../types.ts';
 
 afterEach(cleanup);
@@ -75,11 +76,21 @@ function open(repo: Repo, path: string) {
 }
 
 it('shows an $80 order and its $40 share read-only, then shows the viewer’s balance', async () => {
-  const repo = await seedOrders([shared, unrelated]);
+  const repo = await seedOrders([
+    {
+      ...shared,
+      people: {
+        o: { name: 'Me', initials: 'ME' },
+        d: { name: 'JZ', initials: 'JZ', uid: 'demo' },
+      },
+    },
+    unrelated,
+  ]);
   const commit = vi.spyOn(repo, 'commit');
   const subscribe = vi.spyOn(repo, 'subscribeCollection');
   open(repo, '/orders');
   const list = within(await screen.findByRole('list', { name: 'Shared with me' }));
+  expect(screen.getByRole('link', { name: 'Balances You owe $40.00' })).toBeTruthy();
   expect(list.getAllByRole('link')).toHaveLength(1);
   expect(screen.queryByText('Unrelated order')).toBeNull();
   expect(
@@ -104,10 +115,11 @@ it('shows an $80 order and its $40 share read-only, then shows the viewer’s ba
 
   await screen.findByRole('heading', { name: 'Shared coffee order' });
   const shares = within(screen.getByRole('table', { name: 'Per-person shares' }));
-  for (const name of ['Daniel', 'Me']) {
+  for (const name of ['Daniel', 'JZ']) {
     const row = shares.getByRole('rowheader', { name }).closest('tr')!;
     expect(within(row).getAllByRole('cell').at(-1)?.textContent).toBe('$40.00');
   }
+  expect(shares.queryByRole('rowheader', { name: 'Me' })).toBeNull();
   expect(screen.getByText('Daniel → Seller')).toBeTruthy();
   expect(screen.queryByRole('link', { name: 'Edit' })).toBeNull();
   expect(screen.queryByRole('button', { name: /Edit|Record|Delete/ })).toBeNull();
@@ -115,9 +127,41 @@ it('shows an $80 order and its $40 share read-only, then shows the viewer’s ba
   fireEvent.click(screen.getByRole('link', { name: '‹ Orders' }));
   fireEvent.click(await screen.findByRole('link', { name: /Balances/ }));
   const owner = within(await screen.findByRole('region', { name: 'With Daniel' }));
+  expect(screen.getByText('You owe $40.00')).toBeTruthy();
   expect(owner.getByText('You pay Daniel $40.00')).toBeTruthy();
   expect(owner.queryByRole('button')).toBeNull();
   expect(commit).not.toHaveBeenCalled();
+});
+
+it('includes both directions in the balance summary and updates it when sharing ends', async () => {
+  const personal = paidOrder('own', '2026-12-04', ['self', 'friend'], 100, [['self', 8000]]);
+  const repo = await seedOrders([personal, shared]);
+  await repo.commit(savePeopleOps('demo', [{ id: 'self', name: 'Me', initials: 'ME' }], 'self'));
+  open(repo, '/orders');
+  const summary = await screen.findByRole('link', {
+    name: "Balances You owe $40.00 · You're owed $40.00",
+  });
+  fireEvent.click(summary);
+  expect(await screen.findByText("You owe $40.00 · You're owed $40.00")).toBeTruthy();
+  expect(screen.queryByText('All settled')).toBeNull();
+
+  await act(() =>
+    repo.commit([
+      {
+        kind: 'update',
+        path: 'invites/' + danielInvite.code,
+        fields: { status: 'revoked' },
+      },
+    ]),
+  );
+  expect(await screen.findByText("You're owed $40.00")).toBeTruthy();
+  expect(screen.queryByRole('region', { name: 'With Daniel' })).toBeNull();
+});
+
+it('includes the unpaid portion of a shared order in the balance summary', async () => {
+  open(await seedOrders([{ ...shared, payments: [] }]), '/balances');
+  expect(await screen.findByText('You owe $40.00')).toBeTruthy();
+  expect(screen.queryByText('All settled')).toBeNull();
 });
 
 it.each([
@@ -150,7 +194,7 @@ it('nets opposite debts for the same owner without combining other owners’ ord
     ...danielInvite,
     code: 'ABCD1234EFGJ',
     ownerUid: other.ownerUid,
-    ownerName: 'Casey',
+    ownerName: 'casey@example.com',
   };
   open(await seedOrders([shared, reverse, other], [danielInvite, caseyInvite]), '/balances');
   const daniel = within(await screen.findByRole('region', { name: 'With Daniel' }));

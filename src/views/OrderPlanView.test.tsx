@@ -7,7 +7,7 @@ import { RepoProvider } from '../data/RepoProvider.tsx';
 import { createMemoryRepo } from '../data/memoryRepo.ts';
 import { makeUsageCtx } from '../hooks/useUsage.ts';
 import type { Order, Settings } from '../types.ts';
-import { savePeopleOps } from '../lib/writes/settings.ts';
+import { savePeopleOps, saveThemeOps } from '../lib/writes/settings.ts';
 
 afterEach(cleanup);
 
@@ -25,6 +25,8 @@ async function openPlanner(seedPeople = true) {
         'Me',
       ),
     );
+  } else {
+    await repo.commit(saveThemeOps('demo', 'system'));
   }
   const commit = vi.spyOn(repo, 'commit');
   window.history.replaceState(null, '', '#/orders');
@@ -182,6 +184,7 @@ it('prefills the existing editor, then saves the order and both Shelf bags in on
   const ops = commit.mock.calls[0][0];
   expect(ops).toHaveLength(3);
   expect(ops[0].path).toBe('orders/' + order.id);
+  expect(commit.mock.calls[0][1]).toEqual({ ifAbsent: ops[0].path });
   expect(ops.slice(1).every(({ path }) => path.startsWith('users/demo/bags/'))).toBe(true);
 
   fireEvent.click(screen.getByRole('link', { name: 'Shelf' }));
@@ -195,8 +198,9 @@ it('prefills the existing editor, then saves the order and both Shelf bags in on
   }
 });
 
-it('keeps a first-time plan write-free through Continue and creates Me in the save batch', async () => {
+it('checks a first-time plan by document ID and creates Me only in the save batch', async () => {
   const { repo, commit } = await openPlanner(false);
+  const subscribeDoc = vi.spyOn(repo, 'subscribeDoc');
   const row = coffeeRow('Coffee 1');
   for (const [label, value] of [
     ['Roaster', 'Test Roaster'],
@@ -212,7 +216,12 @@ it('keeps a first-time plan write-free through Continue and creates Me in the sa
     true,
   );
   expect(commit).not.toHaveBeenCalled();
-  expect(await repo.getCollection('users')).toEqual({});
+  expect(subscribeDoc).toHaveBeenCalledWith(
+    expect.stringMatching(/^orders\//),
+    expect.any(Function),
+    expect.any(Function),
+  );
+  expect(await repo.getCollection('users')).toEqual({ demo: { theme: 'system', v: 1 } });
 
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await screen.findByRole('heading', { name: /^Planned order/ });
@@ -220,6 +229,7 @@ it('keeps a first-time plan write-free through Continue and creates Me in the sa
   expect(commit.mock.calls[0][0]).toHaveLength(3);
   const { demo: settings } = await repo.getCollection<Settings>('users');
   const [order] = Object.values(await repo.getCollection<Order>('orders'));
+  expect(commit.mock.calls[0][1]).toEqual({ ifAbsent: `orders/${order.id}` });
   expect(settings?.directory?.people).toEqual([
     { id: order.participants[0], name: 'Me', initials: 'ME' },
   ]);

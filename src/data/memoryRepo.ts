@@ -1,4 +1,5 @@
 import { applyOps, deepClone, stableKey, validatePath, BatchError } from '../lib/writes/apply.ts';
+import { PLAN_ALREADY_SAVED, withPlanSaveLock } from './planSaveLock.ts';
 import type { Repo, SnapshotMeta, Unsubscribe, WhereClause, WriteOp } from './repo.ts';
 
 type Doc = Record<string, unknown>;
@@ -76,13 +77,14 @@ export function createMemoryRepo(opts: MemoryRepoOptions = {}): Repo {
   const storage = opts.storage === undefined ? defaultStorage() : opts.storage;
   const now = opts.now ?? (() => new Date().toISOString());
 
+  function readStorage(): Map<string, Doc> {
+    const raw = storage?.getItem(storageKey);
+    return new Map(raw ? Object.entries(JSON.parse(raw) as Record<string, Doc>) : []);
+  }
+
   let store = new Map<string, Doc>();
   try {
-    const raw = storage?.getItem(storageKey);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Record<string, Doc>;
-      store = new Map(Object.entries(parsed));
-    }
+    store = readStorage();
   } catch {
     store = new Map();
   }
@@ -118,37 +120,53 @@ export function createMemoryRepo(opts: MemoryRepoOptions = {}): Repo {
     onError?.(e instanceof Error ? e : new Error(String(e)));
   }
 
-  return {
-    async commit(ops: WriteOp[]): Promise<void> {
-      const before = store;
-      const next = applyOps(before, ops, now()); // throws BatchError, nothing applied
-      const touched = new Set<string>();
-      for (const p of new Set(ops.map((o) => o.path))) {
-        const was = before.get(p);
-        const is = next.get(p);
-        if ((was === undefined ? '' : stableKey(was)) !== (is === undefined ? '' : stableKey(is)))
-          touched.add(p);
-      }
-      if (touched.size === 0) return;
-      persist(next); // may throw: reject the commit and keep current state
-      store = next;
-      for (const sub of [...subs]) {
-        if (!subs.has(sub)) continue;
-        let affected = false;
-        for (const p of touched) {
-          if (sub.kind === 'doc') {
-            if (p === sub.path) affected = true;
-          } else if (parentOf(p) === sub.path) {
-            const id = idOf(p);
-            const was = before.get(p);
-            const is = next.get(p);
-            if ((was && matches(was, id, sub.where)) || (is && matches(is, id, sub.where)))
-              affected = true;
-          }
-          if (affected) break;
+  function publish(next: Map<string, Doc>, paths: Set<string>, save: boolean) {
+    const before = store;
+    const touched = new Set<string>();
+    for (const path of paths) {
+      if (stableKey(before.get(path)) !== stableKey(next.get(path))) touched.add(path);
+    }
+    if (touched.size === 0) return;
+    if (save) persist(next); // may throw: reject the commit and keep current state
+    store = next;
+    for (const sub of [...subs]) {
+      if (!subs.has(sub)) continue;
+      for (const path of touched) {
+        if (sub.kind === 'doc' && path === sub.path) {
+          runSafe(sub);
+          break;
         }
-        if (affected) runSafe(sub);
+        if (sub.kind === 'collection' && parentOf(path) === sub.path) {
+          const id = idOf(path);
+          const was = before.get(path);
+          const is = next.get(path);
+          if ((was && matches(was, id, sub.where)) || (is && matches(is, id, sub.where))) {
+            runSafe(sub);
+            break;
+          }
+        }
       }
+    }
+  }
+
+  function commitBatch(ops: WriteOp[]) {
+    const next = applyOps(store, ops, now()); // throws BatchError, nothing applied
+    publish(next, new Set(ops.map(({ path }) => path)), true);
+  }
+
+  return {
+    async commit(ops, { ifAbsent } = {}) {
+      if (!ifAbsent) return commitBatch(ops);
+      validatePath(ifAbsent, 'doc');
+      return withPlanSaveLock(storageKey, () => {
+        if (storage) {
+          // Demo persistence is one snapshot. Pick up other tabs' changes before writing it.
+          const latest = readStorage();
+          publish(latest, new Set([...store.keys(), ...latest.keys()]), false);
+        }
+        if (store.has(ifAbsent)) throw new Error(PLAN_ALREADY_SAVED);
+        commitBatch(ops);
+      });
     },
 
     onWriteError(callback) {

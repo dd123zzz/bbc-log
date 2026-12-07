@@ -6,7 +6,13 @@ import { usePeople } from '../hooks/usePeople.ts';
 import { formatCents, formatGrams } from '../lib/format/index.ts';
 import { currentG } from '../lib/inventory/index.ts';
 import { orderNets } from '../lib/settle/index.ts';
-import { itemCost, orderPeople, personShares, validateOrder } from '../lib/splits/index.ts';
+import {
+  itemCost,
+  orderPeople,
+  personShares,
+  sharedOrderPeople,
+  validateOrder,
+} from '../lib/splits/index.ts';
 import type { Order } from '../types.ts';
 import { BalanceTable } from './BalanceTable.tsx';
 import { OrderPayments } from './OrderPayments.tsx';
@@ -31,11 +37,15 @@ function calculateOrder(order: Order) {
 export default function OrderView() {
   const { id } = useParams();
   const uid = useUid();
-  const { data: order, loading, error } = useOrder(id);
+  const { data: order, sharedOwnerName, loading, error } = useOrder(id);
   const { settings } = usePeople();
   const { bags } = useBags();
   const editable = order?.ownerUid === uid;
-  const people = order ? orderPeople(order, editable ? settings.people : []) : [];
+  const people = !order
+    ? []
+    : editable
+      ? orderPeople(order, settings.people)
+      : sharedOrderPeople(order, sharedOwnerName);
   const names = new Map(people.map(({ id, name }) => [id, name]));
   const linkedBags = editable ? bags.filter((bag) => bag.orderRef?.orderId === id) : [];
   const calculated = order && calculateOrder(order);
