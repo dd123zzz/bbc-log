@@ -1,18 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, Card, LargeTitle, ListGroup, ListRow, Sheet } from '../components/index.ts';
-import { useOrderBalances } from '../hooks/useOrderBalances.ts';
+import { useAccountBalances } from '../hooks/useAccountBalances.ts';
 import { usePaymentCommit } from '../hooks/usePaymentCommit.ts';
-import { usePeople } from '../hooks/usePeople.ts';
-import { useSharedBalances } from '../hooks/useSharedBalances.ts';
 import { formatCents } from '../lib/format/index.ts';
-import {
-  pairBalances,
-  pairOverpayMessage,
-  settlePairOps,
-  type PairBalance,
-} from '../lib/settle/index.ts';
-import { balanceAmountsFor, sumBalanceAmounts } from '../lib/settle/balanceSummary.ts';
+import { pairOverpayMessage, settlePairOps, type PairBalance } from '../lib/settle/index.ts';
 import { BalanceSummary, BalanceTable } from './BalanceTable.tsx';
 import { PartnerBalances } from './PartnerBalances.tsx';
 import { ErrorText } from './sheets/fields.tsx';
@@ -42,35 +34,30 @@ function sameDebts(a: PairBalance, b: PairBalance): boolean {
 }
 
 export default function BalancesView() {
-  const { validOrders, totals, hasInvalidOrders, error, loading } = useOrderBalances();
-  const { settings, loading: peopleLoading, error: peopleError } = usePeople();
+  const {
+    personal: { validOrders, totals, error, loading },
+    people: { settings, loading: peopleLoading, error: peopleError },
+    shared,
+    peopleOrder,
+    pairs,
+    amounts,
+    incomplete,
+    loading: balancesLoading,
+  } = useAccountBalances();
   const { commit, pending, error: commitError, clearError } = usePaymentCommit();
   const [selection, setSelection] = useState<PairBalance | null>(null);
   const [amount, setAmount] = useState('');
   const { selfId, people } = settings;
-  const peopleOrder = people.map(({ id }) => id).filter((id) => id !== selfId);
   const names = new Map(people.map(({ id, name }) => [id, name]));
   for (const order of validOrders.toSorted((a, b) => a.date.localeCompare(b.date))) {
     for (const id of order.participants) {
       if (order.people && Object.hasOwn(order.people, id)) names.set(id, order.people[id].name);
     }
   }
-  if (selfId) {
-    peopleOrder.unshift(selfId);
-    names.set(selfId, 'Me');
-  }
+  if (selfId) names.set(selfId, 'Me');
   const name = (id: string) => names.get(id) ?? 'Unknown';
-  const pairs = pairBalances(validOrders, peopleOrder);
-  const shared = useSharedBalances();
   const failure = error ?? peopleError;
   const ready = !loading && !peopleLoading && !failure;
-  const balancesLoading = loading || peopleLoading || shared.loading;
-  const incomplete =
-    hasInvalidOrders ||
-    shared.incomplete ||
-    (validOrders.length > 0 && !selfId) ||
-    Boolean(failure || shared.error);
-  const amounts = sumBalanceAmounts([balanceAmountsFor(selfId, totals, pairs), shared.amounts]);
   const even = selection?.amountCents === 0;
   const bothWays = selection?.orders.some(({ from }) => from !== selection.from) ?? false;
 

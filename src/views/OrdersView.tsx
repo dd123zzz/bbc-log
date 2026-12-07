@@ -1,38 +1,27 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { Card, LargeTitle, ListGroup, ListRow } from '../components/index.ts';
 import { PlusIcon } from '../components/icons.tsx';
-import { useOrderBalances } from '../hooks/useOrderBalances.ts';
-import { useSharedBalances } from '../hooks/useSharedBalances.ts';
-import { usePeople } from '../hooks/usePeople.ts';
+import { useAccountBalances } from '../hooks/useAccountBalances.ts';
 import { formatCents } from '../lib/format/index.ts';
-import { balanceAmountsFor, sumBalanceAmounts } from '../lib/settle/balanceSummary.ts';
-import { pairBalances } from '../lib/settle/index.ts';
 import { BalanceSummary, MyNet } from './BalanceTable.tsx';
 import './order-plan.css';
 import './views.css';
 
 export default function OrdersView() {
   const navigate = useNavigate();
-  const { rows, validOrders, totals, loading, error, hasInvalidOrders } = useOrderBalances();
-  const shared = useSharedBalances();
   const {
-    settings: { selfId },
-    loading: peopleLoading,
-    error: peopleError,
-  } = usePeople();
+    personal: { rows, loading, error },
+    people: {
+      settings: { selfId },
+    },
+    shared,
+    amounts,
+    incomplete,
+    loading: balancesLoading,
+  } = useAccountBalances();
   const sorted = rows.toSorted((a, b) =>
     String(b.order.date ?? '').localeCompare(String(a.order.date ?? '')),
   );
-  const amounts = sumBalanceAmounts([
-    balanceAmountsFor(selfId, totals, pairBalances(validOrders, [])),
-    shared.amounts,
-  ]);
-  const incomplete =
-    hasInvalidOrders ||
-    shared.incomplete ||
-    (validOrders.length > 0 && !selfId) ||
-    Boolean(error || peopleError || shared.error);
-  const balancesLoading = loading || peopleLoading || shared.loading;
   return (
     <>
       <LargeTitle
