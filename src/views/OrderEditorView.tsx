@@ -344,11 +344,11 @@ function Editor({
         people,
         access,
       };
-      await repo.commit(
-        setupPeople
-          ? saveFirstPlannedOrderOps(uid, orderToSave, selfId, people, options)
-          : saveOrderOps(uid, orderToSave, selfId, options),
-      );
+      const ops = setupPeople
+        ? saveFirstPlannedOrderOps(uid, orderToSave, selfId, people, options)
+        : saveOrderOps(uid, orderToSave, selfId, options);
+      if (initialOrder) await repo.commit(ops, { ifAbsent: `orders/${id}` });
+      else await repo.commit(ops);
       navigate('/orders/' + id, { replace: true });
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : 'Could not save order');

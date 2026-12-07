@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { arrayRemove, arrayUnion, deleteField, increment, serverTime } from '../lib/writes/ops.ts';
 
 const { sdk, batch, unsubscribe } = vi.hoisted(() => {
@@ -24,6 +24,7 @@ const { sdk, batch, unsubscribe } = vi.hoisted(() => {
         error?: (cause: Error) => void,
       ) => typeof unsubscribe
     >(() => unsubscribe),
+    getDocFromCache: vi.fn(),
     getDocs: vi.fn(),
     getDocsFromServer: vi.fn(),
   };
@@ -39,6 +40,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   batch.commit.mockResolvedValue(undefined);
 });
+
+afterEach(() => vi.unstubAllGlobals());
 
 it('translates one batch of sets, dotted updates, deletes, and nested transforms', async () => {
   await createFirestoreRepo(db).commit([
@@ -123,6 +126,82 @@ it('resolves before the server responds and sends a later rejection to current l
   await Promise.resolve();
   expect(listener).toHaveBeenCalledExactlyOnceWith(error);
   expect(detached).not.toHaveBeenCalled();
+});
+
+it('holds the planned-order lock until the batch is queued in the shared cache', async () => {
+  let lock = Promise.resolve();
+  vi.stubGlobal('navigator', {
+    locks: {
+      request: vi.fn((_name: string, save: () => Promise<void>) => {
+        const result = lock.then(save);
+        lock = result.catch(() => {});
+        return result;
+      }),
+    },
+  });
+  let cached = false;
+  sdk.getDocFromCache.mockImplementation(() => Promise.resolve({ exists: () => cached }));
+  let rejectFromServer!: (error: Error) => void;
+  batch.commit.mockReturnValueOnce(
+    new Promise<void>((_resolve, reject) => {
+      rejectFromServer = reject;
+    }),
+  );
+  const repo = createFirestoreRepo(db);
+  const onWriteError = vi.fn();
+  repo.onWriteError?.(onWriteError);
+  const plannedPath = 'orders/plan';
+  const options = { ifAbsent: plannedPath };
+  const first = repo.commit(
+    [{ kind: 'set', path: plannedPath, data: { title: 'First' } }],
+    options,
+  );
+  const second = expect(
+    createFirestoreRepo(db).commit(
+      [{ kind: 'set', path: plannedPath, data: { title: 'Second' } }],
+      options,
+    ),
+  ).rejects.toThrow('This plan was already saved.');
+  await vi.waitFor(() => expect(batch.commit).toHaveBeenCalledTimes(1));
+  expect(sdk.getDocFromCache).toHaveBeenCalledExactlyOnceWith('doc:orders/plan');
+  const update = sdk.onSnapshot.mock.calls[0][2];
+  update({ exists: () => false, metadata: { hasPendingWrites: false } });
+  cached = true;
+  update({ exists: () => true, metadata: { hasPendingWrites: true } });
+
+  await first;
+  await second;
+  expect(unsubscribe).toHaveBeenCalledTimes(1);
+  expect(batch.commit).toHaveBeenCalledTimes(1);
+  const denied = new Error('Permission denied');
+  rejectFromServer(denied);
+  await Promise.resolve();
+  expect(onWriteError).toHaveBeenCalledExactlyOnceWith(denied);
+});
+
+it('lets a plan be retried after a queue failure and propagates cache access failures', async () => {
+  const repo = createFirestoreRepo(db);
+  const plannedPath = 'orders/plan';
+  const options = { ifAbsent: plannedPath };
+  const ops = [{ kind: 'set', path: plannedPath, data: { title: 'Plan' } }] as const;
+  const cacheError = Object.assign(new Error('Failed to get document from IndexedDB'), {
+    code: 'unavailable',
+  });
+  sdk.getDocFromCache.mockRejectedValueOnce(cacheError);
+  await expect(repo.commit([...ops], options)).rejects.toBe(cacheError);
+  expect(batch.commit).not.toHaveBeenCalled();
+
+  const notCached = Object.assign(new Error('Failed to get document from cache.'), {
+    code: 'unavailable',
+  });
+  const denied = new Error('Permission denied');
+  sdk.getDocFromCache.mockRejectedValueOnce(notCached);
+  batch.commit.mockRejectedValueOnce(denied);
+  await expect(repo.commit([...ops], options)).rejects.toBe(denied);
+
+  sdk.getDocFromCache.mockResolvedValueOnce({ exists: () => false });
+  await expect(repo.commit([...ops], options)).resolves.toBeUndefined();
+  expect(batch.commit).toHaveBeenCalledTimes(2);
 });
 
 it('translates collection constraints and forwards document and collection cache metadata', () => {

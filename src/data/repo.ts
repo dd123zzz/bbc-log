@@ -17,6 +17,11 @@ export type WhereClause = [
   op: '==' | 'array-contains' | '>=' | '<=',
   value: unknown,
 ];
+
+export interface CommitOptions {
+  /** Avoid recreating a planned order with the same document ID in another browser tab. */
+  ifAbsent?: string;
+}
 /**
  * Semantics mirror Firestore batched writes: writes are all-or-nothing. Batch validation rejects invalid ops
  * (undefined, NaN/Infinity, non-plain objects, sentinels inside arrays, deleteField outside
@@ -26,7 +31,7 @@ export type WhereClause = [
  */
 export interface Repo {
   /** Applies one atomic batch (max 500 ops). Firestore resolves when queued locally. */
-  commit(ops: WriteOp[]): Promise<void>;
+  commit(ops: WriteOp[], options?: CommitOptions): Promise<void>;
   /** Receives failures reported after a batch was queued locally. */
   onWriteError?(cb: (e: Error) => void): Unsubscribe;
   subscribeDoc<T>(
