@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import App from './App.tsx';
 import { AuthProvider } from './auth/AuthProvider.tsx';
 import AuthGate from './auth/AuthGate.tsx';
+import { BLOCKED_SIGN_OUT_MESSAGE, saveSignOutNotice } from './auth/signOutNotice.ts';
 import { RepoProvider } from './data/RepoProvider.tsx';
 import { createMemoryRepo } from './data/memoryRepo.ts';
 
@@ -156,6 +157,29 @@ describe('Email and password sign-in', () => {
     );
     expect(auth.clearPersistence).toHaveBeenCalledBefore(auth.signOut);
     expect(auth.signOut).toHaveBeenCalledBefore(auth.reload);
+  });
+
+  it('shows the reason a sign-out could not finish after the page reloads', async () => {
+    window.history.replaceState(null, '', '#/settings');
+    saveSignOutNotice(BLOCKED_SIGN_OUT_MESSAGE);
+    auth.observe.mockImplementationOnce((_auth: unknown, cb: (user: unknown) => void) => {
+      cb({ uid: 'real-user', email: 'owner@example.com', displayName: 'Owner' });
+      return () => {};
+    });
+    render(
+      <AuthProvider demo={false}>
+        <AuthGate>
+          <RepoProvider repo={createMemoryRepo({ storage: null })}>
+            <App />
+          </RepoProvider>
+        </AuthGate>
+      </AuthProvider>,
+    );
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Close other BBC Log tabs or the installed app, then sign out again.',
+    );
+    expect(sessionStorage.getItem('bbc-log-sign-out-notice')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
   });
 
   it.each([undefined, 'auth/user-not-found', 'auth/network-request-failed'])(

@@ -19,6 +19,8 @@ vi.mock('firebase/auth', () => ({
   sendPasswordResetEmail: vi.fn(),
 }));
 
+const { BLOCKED_SIGN_OUT_MESSAGE, FAILED_SIGN_OUT_MESSAGE, takeSignOutNotice } =
+  await import('./signOutNotice.ts');
 const { createFirebaseAuth, PENDING_WRITES_TIMEOUT_MS, UNSYNCED_MESSAGE } =
   await import('./firebaseAuth.ts');
 
@@ -28,12 +30,21 @@ const reload = vi.fn();
 
 beforeEach(() => {
   vi.clearAllMocks();
+  const store = new Map<string, string>();
+  vi.stubGlobal('sessionStorage', {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => void store.set(key, value),
+    removeItem: (key: string) => void store.delete(key),
+  });
   sdk.waitForPendingWrites.mockResolvedValue(undefined);
   sdk.terminate.mockResolvedValue(undefined);
   sdk.clearIndexedDbPersistence.mockResolvedValue(undefined);
   sdk.signOut.mockResolvedValue(undefined);
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe('signOut', () => {
   it('waits for pending writes, then terminates, clears, signs out, and reloads in order', async () => {
@@ -76,19 +87,37 @@ describe('signOut', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('signs out and reloads when clearing local data fails after terminate', async () => {
+  it('stays signed in, remembers why, and reloads when clearing local data is blocked', async () => {
     sdk.clearIndexedDbPersistence.mockRejectedValueOnce(new Error('Another tab is open'));
     await expect(createFirebaseAuth(auth, db, reload).signOut()).resolves.toBeUndefined();
-    expect(sdk.signOut).toHaveBeenCalledTimes(1);
+    expect(sdk.signOut).not.toHaveBeenCalled();
     expect(reload).toHaveBeenCalledTimes(1);
     expect(sdk.terminate.mock.invocationCallOrder[0]).toBeLessThan(
       reload.mock.invocationCallOrder[0],
     );
+    expect(takeSignOutNotice()).toBe(BLOCKED_SIGN_OUT_MESSAGE);
+    expect(takeSignOutNotice()).toBeNull();
   });
 
-  it('reloads instead of continuing on the terminated client when auth sign-out fails', async () => {
+  it('reloads with a visible error instead of failing silently when auth sign-out fails', async () => {
     sdk.signOut.mockRejectedValueOnce(new Error('network'));
     await expect(createFirebaseAuth(auth, db, reload).signOut()).resolves.toBeUndefined();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(takeSignOutNotice()).toBe(FAILED_SIGN_OUT_MESSAGE);
+  });
+
+  it('leaves no notice after a clean sign-out', async () => {
+    await createFirebaseAuth(auth, db, reload).signOut();
+    expect(takeSignOutNotice()).toBeNull();
+  });
+
+  it('ignores a repeat sign-out while the page reloads instead of reporting unsynced changes', async () => {
+    const backend = createFirebaseAuth(auth, db, reload);
+    sdk.clearIndexedDbPersistence.mockRejectedValueOnce(new Error('Another tab is open'));
+    await backend.signOut();
+    sdk.waitForPendingWrites.mockRejectedValue(new Error('Firestore shutting down'));
+    await expect(backend.signOut()).resolves.toBeUndefined();
+    expect(sdk.terminate).toHaveBeenCalledTimes(1);
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
@@ -99,5 +128,32 @@ describe('signOut', () => {
     );
     expect(sdk.signOut).not.toHaveBeenCalled();
     expect(reload).not.toHaveBeenCalled();
+  });
+});
+
+describe('sign-out notice', () => {
+  it('survives one reload and then clears', async () => {
+    const { saveSignOutNotice } = await import('./signOutNotice.ts');
+    saveSignOutNotice('Try again', 1000);
+    expect(takeSignOutNotice(2000)).toBe('Try again');
+    expect(takeSignOutNotice(2000)).toBeNull();
+  });
+
+  it('drops a stale or malformed notice and tolerates unavailable storage', async () => {
+    const { saveSignOutNotice } = await import('./signOutNotice.ts');
+    saveSignOutNotice('Old', 1000);
+    expect(takeSignOutNotice(1000 + 6 * 60 * 1000)).toBeNull();
+    sessionStorage.setItem('bbc-log-sign-out-notice', '{not json');
+    expect(takeSignOutNotice()).toBeNull();
+    vi.stubGlobal('sessionStorage', {
+      getItem: () => {
+        throw new Error('denied');
+      },
+      setItem: () => {
+        throw new Error('denied');
+      },
+    });
+    expect(() => saveSignOutNotice('x')).not.toThrow();
+    expect(takeSignOutNotice()).toBeNull();
   });
 });

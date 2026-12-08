@@ -13,6 +13,11 @@ import {
   type Firestore,
 } from 'firebase/firestore';
 import type { AuthBackend } from './AuthProvider.tsx';
+import {
+  BLOCKED_SIGN_OUT_MESSAGE,
+  FAILED_SIGN_OUT_MESSAGE,
+  saveSignOutNotice,
+} from './signOutNotice.ts';
 
 const commonMessages: Readonly<Record<string, string>> = {
   'auth/network-request-failed': 'Check your internet connection and try again.',
@@ -56,6 +61,8 @@ async function writesFlushed(db: Firestore): Promise<boolean> {
 }
 
 export function createFirebaseAuth(auth: Auth, db: Firestore, reload: () => void): AuthBackend {
+  // Once the client is terminated the page is only waiting to reload. Ignore further sign-outs.
+  let reloading = false;
   return {
     subscribe(cb, onError) {
       return onIdTokenChanged(
@@ -97,6 +104,7 @@ export function createFirebaseAuth(auth: Auth, db: Firestore, reload: () => void
       }
     },
     async signOut() {
+      if (reloading) return;
       // Clearing local data discards queued writes, so never do it while changes are unsynced.
       if (!(await writesFlushed(db))) throw new Error(UNSYNCED_MESSAGE);
       try {
@@ -107,15 +115,16 @@ export function createFirebaseAuth(auth: Auth, db: Firestore, reload: () => void
         });
       }
       // The client is terminated now, so every path below ends in a reload instead of a dead page.
+      reloading = true;
+      let cleared = false;
       try {
+        // Without this, the next account on this device would see the previous account's data.
         await clearIndexedDbPersistence(db);
-      } catch {
-        // Another tab may still hold the database open. Sign out anyway and start fresh.
-      }
-      try {
+        cleared = true;
         await signOut(auth);
       } catch {
-        // Reloading restores a working client. If the session survived, the user is still signed in.
+        // Another tab or the installed app may hold the database open. Stay signed in and say why.
+        saveSignOutNotice(cleared ? FAILED_SIGN_OUT_MESSAGE : BLOCKED_SIGN_OUT_MESSAGE);
       }
       reload();
     },
