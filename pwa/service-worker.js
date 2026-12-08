@@ -1,3 +1,4 @@
+const NAVIGATION_TIMEOUT_MS = 3500;
 const scope = self.registration.scope;
 const cachePrefix = `bbc-log-shell:${scope}:`;
 const cacheName = `${cachePrefix}${BUILD_ID}`;
@@ -34,10 +35,30 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request).catch(async () => {
+      (async () => {
         const cache = await caches.open(cacheName);
-        return (await cache.match(indexUrl)) ?? Response.error();
-      }),
+        const cachedIndex = async () => (await cache.match(indexUrl)) ?? Response.error();
+        // A slow network must not leave the installed app blank: race it against a timeout.
+        // The fetch keeps running after a timeout so a late, ok response still refreshes the cache.
+        const network = fetch(request).then((response) => {
+          if (response.ok && (request.url === scope || request.url === indexUrl)) {
+            const stored = cache.put(indexUrl, response.clone()).catch(() => {});
+            if (typeof event.waitUntil === 'function') event.waitUntil(stored);
+          }
+          return response;
+        });
+        let timer;
+        const timeout = new Promise((resolve) => {
+          timer = setTimeout(() => resolve(null), NAVIGATION_TIMEOUT_MS);
+        });
+        try {
+          return (await Promise.race([network, timeout])) ?? (await cachedIndex());
+        } catch {
+          return cachedIndex();
+        } finally {
+          clearTimeout(timer);
+        }
+      })(),
     );
   } else if (shellUrls.has(request.url)) {
     event.respondWith(
