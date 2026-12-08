@@ -39,7 +39,7 @@ it('returns zero amounts without a person or for a person with no net', () => {
 it('adds an unpaid-seller remainder to what the person owes or is owed', () => {
   expect(balanceAmountsFor('a', { a: -4000 }, [])).toEqual({ owesCents: 4000, owedCents: 0 });
   expect(balanceAmountsFor('a', { a: 2500 }, [])).toEqual({ owesCents: 0, owedCents: 2500 });
-  const pairs = [{ from: 'a', to: 'b', amountCents: 1000 }];
+  const pairs = [{ from: 'a', to: 'b', amountCents: 1000, orders: [] }];
   expect(balanceAmountsFor('a', { a: -3000 }, pairs)).toEqual({ owesCents: 3000, owedCents: 0 });
 });
 
