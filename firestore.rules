@@ -270,7 +270,9 @@ service cloud.firestore {
     }
 
     match /orders/{id} {
-      allow get: if resource == null || isOwner(resource.data.ownerUid) || isApprovedViewer(resource.data);
+      // Signed-out users get no answer, so they cannot probe whether an order ID exists.
+      allow get: if request.auth != null
+        && (resource == null || isOwner(resource.data.ownerUid) || isApprovedViewer(resource.data));
       allow list: if isOwner(resource.data.ownerUid) || isApprovedViewer(resource.data);
       allow create: if isOwner(request.resource.data.ownerUid)
         && validOrder(id, request.resource.data, false) && currentOrderEdit(request.resource.data, 0);
