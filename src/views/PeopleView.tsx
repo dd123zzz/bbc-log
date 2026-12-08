@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../auth/AuthProvider.tsx';
 import { Button, Card, LargeTitle, ListGroup, ListRow, Sheet } from '../components/index.ts';
@@ -186,16 +186,22 @@ export default function PeopleView() {
           ? 'Cancel the invitation or revoke access before removing this person.'
           : null;
 
-  async function performAccess(write: () => Promise<void>) {
+  // `release` frees the page while a write is still queued, so one offline action cannot lock it.
+  const accessRun = useRef(0);
+  async function performAccess(write: (release: () => void) => Promise<void>) {
     if (accessPending || edit) return;
+    const run = ++accessRun.current;
+    const release = () => {
+      if (accessRun.current === run) setAccessPending(false);
+    };
     setAccessPending(true);
     setAccessError(null);
     try {
-      await write();
+      await write(release);
     } catch (cause) {
       setAccessError(cause instanceof Error ? cause.message : 'Could not change ledger access.');
     } finally {
-      setAccessPending(false);
+      release();
     }
   }
 

@@ -238,7 +238,12 @@ textarea.field__input {
 }
 
 .person-access--status {
-  padding-block: 0 8px;
+  padding-block: 0;
+}
+
+.person-access--status p:not(:empty),
+.person-access--status .form-error {
+  padding-bottom: 8px;
 }
 
 .person-access .form-error {

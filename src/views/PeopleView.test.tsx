@@ -318,3 +318,82 @@ it('rejects a claim with a server-confirmed commit', async () => {
   expect(await screen.findByText('Claim rejected for Bee. The server confirmed it.')).toBeTruthy();
   expect(commit.mock.calls[0][1]).toEqual({ awaitServer: true });
 });
+
+function holdCommit(repo: Repo) {
+  const real = repo.commit.bind(repo);
+  const held: { settle: (error?: Error) => void } = { settle: () => {} };
+  const commit = vi.spyOn(repo, 'commit').mockImplementation(async (ops, options) => {
+    await real(ops, options);
+    await new Promise<void>((resolve, reject) => {
+      held.settle = (error) => (error ? reject(error) : resolve());
+    });
+  });
+  return { commit, held };
+}
+
+it.each([
+  [false, "Queued — this will apply when you're back online."],
+  [true, 'Queued — still waiting for the server. This will apply when it responds.'],
+])(
+  'frees the page after a slow write is queued (online: %s) and still reports the result',
+  async (online, message) => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(online);
+    const repo = await claimedRepo();
+    const { commit, held } = holdCommit(repo);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      renderPeople(repo);
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByRole('status').textContent).toMatch(/^Approving Bee/);
+      expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Add person' }).disabled).toBe(
+        true,
+      );
+
+      await act(() => vi.advanceTimersByTimeAsync(4000));
+      expect(screen.getByRole('status').textContent).toBe(message);
+      // Unrelated controls work again, but the same action cannot be sent twice.
+      expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Add person' }).disabled).toBe(
+        false,
+      );
+      for (const name of ['Revoke access', 'Approve', 'Reject']) {
+        const button = screen.queryByRole<HTMLButtonElement>('button', { name });
+        if (button) {
+          expect(button.disabled).toBe(true);
+          fireEvent.click(button);
+        }
+      }
+      expect(commit).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        held.settle(new Error('Missing or insufficient permissions.'));
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByRole('alert').textContent).toBe(
+        'Access was not approved for Bee. Missing or insufficient permissions.',
+      );
+      expect(screen.getByRole('status').textContent).toBe('');
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it('announces through an always-present status region and only shows pending after the owner confirms', async () => {
+  const repo = await claimedRepo();
+  vi.mocked(window.confirm).mockReturnValue(false);
+  const commit = vi.spyOn(repo, 'commit');
+  renderPeople(repo);
+  const status = await screen.findByRole('status');
+  expect(status.textContent).toBe('');
+  commit.mockClear();
+  fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+  await vi.waitFor(() => expect(window.confirm).toHaveBeenCalledTimes(1));
+  expect(screen.getByRole('status')).toBe(status);
+  expect(status.textContent).toBe('');
+  expect(commit).not.toHaveBeenCalled();
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Approve' }).disabled).toBe(false);
+});
