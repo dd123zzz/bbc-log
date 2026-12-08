@@ -64,6 +64,8 @@ ${worker}`,
     {
       URL,
       Response,
+      setTimeout,
+      clearTimeout,
       self: {
         registration: { scope },
         addEventListener: (name: string, handler: FetchHandler) => handlers.set(name, handler),
@@ -84,4 +86,159 @@ ${worker}`,
   expect(await (await request(scope, 'navigate')).text()).toBe('<div id="root"></div>');
   expect(await (await request(entry, 'cors')).text()).toBe('app shell');
   expect(network).toHaveBeenCalledTimes(1);
+});
+
+type Handler = (event: {
+  request?: Pick<Request, 'method' | 'mode' | 'url'>;
+  respondWith?: (response: Promise<Response>) => void;
+  waitUntil: (work: Promise<unknown>) => void;
+}) => void;
+
+const scope = 'https://example.test/bbc-log/';
+const indexUrl = new URL('index.html', scope).href;
+const prefix = `bbc-log-shell:${scope}:`;
+
+function loadWorker(options: {
+  stores?: Map<string, Map<string, Response>>;
+  network?: () => Promise<Response>;
+}) {
+  const stores = options.stores ?? new Map<string, Map<string, Response>>();
+  const claim = vi.fn(async () => {});
+  const added: Request[][] = [];
+  const handlers = new Map<string, Handler>();
+  const network = vi.fn(options.network ?? (async () => new Response('network')));
+  const put = vi.fn(async (url: string, response: Response) => {
+    for (const store of stores.values()) store.set(url, response);
+  });
+  const open = vi.fn(async (name: string) => {
+    const store = stores.get(name) ?? new Map<string, Response>();
+    stores.set(name, store);
+    return {
+      match: async (url: string) => store.get(url)?.clone(),
+      addAll: async (requests: Request[]) => void added.push(requests),
+      put: (url: string, response: Response) => {
+        store.set(url, response);
+        return put(url, response);
+      },
+    };
+  });
+  const source = readFileSync(new URL('../pwa/service-worker.js', import.meta.url), 'utf8');
+  runInNewContext(
+    `const BUILD_ID = 'new'; const APP_SHELL = ['index.html', 'assets/app.js'];\n${source}`,
+    {
+      URL,
+      Request,
+      Response,
+      setTimeout: (...args: Parameters<typeof setTimeout>) => setTimeout(...args),
+      clearTimeout: (id: Parameters<typeof clearTimeout>[0]) => clearTimeout(id),
+      self: {
+        registration: { scope },
+        clients: { claim },
+        addEventListener: (name: string, handler: Handler) => handlers.set(name, handler),
+      },
+      caches: {
+        open,
+        keys: async () => [...stores.keys()],
+        delete: async (name: string) => stores.delete(name),
+      },
+      fetch: network,
+    },
+  );
+  const waited: Promise<unknown>[] = [];
+  function lifecycle(name: 'install' | 'activate') {
+    handlers.get(name)?.({ waitUntil: (work) => void waited.push(work) });
+    return Promise.all(waited);
+  }
+  function navigate(url = scope) {
+    let response!: Promise<Response>;
+    handlers.get('fetch')?.({
+      request: { url, mode: 'navigate', method: 'GET' },
+      respondWith: (value) => void (response = value),
+      waitUntil: (work) => void waited.push(work),
+    });
+    return response;
+  }
+  return { stores, claim, added, network, put, lifecycle, navigate, waited };
+}
+
+it('precaches the app shell on install', async () => {
+  const worker = loadWorker({});
+  await worker.lifecycle('install');
+  expect(worker.stores.has(`${prefix}new`)).toBe(true);
+  expect(worker.added).toHaveLength(1);
+  expect(worker.added[0].map((request) => request.url).sort()).toEqual(
+    [indexUrl, new URL('assets/app.js', scope).href].sort(),
+  );
+  expect(worker.added[0].every((request) => request.cache === 'reload')).toBe(true);
+});
+
+it('deletes stale shell caches on activate and leaves other caches alone', async () => {
+  const stores = new Map(
+    [
+      `${prefix}old`,
+      `${prefix}new`,
+      'other-app:cache',
+      `bbc-log-shell:https://elsewhere.test/:old`,
+    ].map((name) => [name, new Map<string, Response>()]),
+  );
+  const worker = loadWorker({ stores });
+  await worker.lifecycle('activate');
+  expect([...stores.keys()].sort()).toEqual(
+    [`${prefix}new`, 'other-app:cache', `bbc-log-shell:https://elsewhere.test/:old`].sort(),
+  );
+  expect(worker.claim).toHaveBeenCalledOnce();
+});
+
+it('serves the cached index when the network is slower than the timeout, then refreshes it', async () => {
+  vi.useFakeTimers();
+  try {
+    const stores = new Map([[`${prefix}new`, new Map([[indexUrl, new Response('cached')]])]]);
+    let resolveNetwork!: (response: Response) => void;
+    const worker = loadWorker({
+      stores,
+      network: () => new Promise<Response>((resolve) => (resolveNetwork = resolve)),
+    });
+    const pending = worker.navigate();
+    let settled = false;
+    void pending.then(() => (settled = true));
+    await vi.advanceTimersByTimeAsync(3400);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(await (await pending).text()).toBe('cached');
+
+    resolveNetwork(new Response('fresh'));
+    await Promise.all(worker.waited);
+    expect(worker.put).toHaveBeenCalledWith(indexUrl, expect.any(Response));
+    expect(await stores.get(`${prefix}new`)?.get(indexUrl)?.text()).toBe('fresh');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('serves a fast network response without waiting for the timeout', async () => {
+  vi.useFakeTimers();
+  try {
+    const stores = new Map([[`${prefix}new`, new Map([[indexUrl, new Response('cached')]])]]);
+    const worker = loadWorker({ stores });
+    expect(await (await worker.navigate()).text()).toBe('network');
+    await Promise.all(worker.waited);
+    expect(worker.put).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('falls back to the cached index when the network fails, and does not cache failures', async () => {
+  const stores = new Map([[`${prefix}new`, new Map([[indexUrl, new Response('cached')]])]]);
+  const worker = loadWorker({
+    stores,
+    network: async () => {
+      throw new TypeError('Offline');
+    },
+  });
+  expect(await (await worker.navigate()).text()).toBe('cached');
+  expect(worker.put).not.toHaveBeenCalled();
+  const errorWorker = loadWorker({ network: async () => new Response('boom', { status: 500 }) });
+  expect((await errorWorker.navigate()).status).toBe(500);
+  expect(errorWorker.put).not.toHaveBeenCalled();
 });
