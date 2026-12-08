@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import App from './App.tsx';
 import { AuthProvider } from './auth/AuthProvider.tsx';
 import AuthGate from './auth/AuthGate.tsx';
@@ -27,6 +27,7 @@ const auth = vi.hoisted(() => {
     reset: vi.fn<(auth: unknown, email: string) => Promise<void>>(async () => {}),
     signOut: vi.fn(async () => listener(null)),
     terminate: vi.fn(async () => {}),
+    pending: vi.fn<(db: unknown) => Promise<void>>(async () => {}),
     clearPersistence: vi.fn(async () => {}),
     reload: vi.fn(),
   };
@@ -37,6 +38,7 @@ vi.mock('./firebase.ts', () => ({
 }));
 vi.mock('firebase/firestore', () => ({
   terminate: auth.terminate,
+  waitForPendingWrites: auth.pending,
   clearIndexedDbPersistence: auth.clearPersistence,
 }));
 vi.mock('firebase/auth', () => ({
@@ -132,9 +134,15 @@ describe('Email and password sign-in', () => {
     );
     expect(auth.reset).toHaveBeenCalledExactlyOnceWith(auth.instance, 'owner@example.com');
 
-    auth.clearPersistence.mockRejectedValueOnce(new Error('Another tab is open'));
+    auth.pending.mockReturnValueOnce(new Promise(() => {}));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
-    expect((await screen.findByRole('alert')).textContent).toMatch('Could not clear local data.');
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    vi.useRealTimers();
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      "Some changes haven't synced yet. Reconnect, then sign out.",
+    );
+    expect(auth.terminate).not.toHaveBeenCalled();
     expect(auth.signOut).not.toHaveBeenCalled();
     expect(auth.reload).not.toHaveBeenCalled();
 
