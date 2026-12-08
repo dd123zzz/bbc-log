@@ -155,7 +155,9 @@ export function createMemoryRepo(opts: MemoryRepoOptions = {}): Repo {
   }
 
   return {
-    async commit(ops, { ifAbsent } = {}) {
+    async commit(ops, { ifAbsent, awaitServer } = {}) {
+      if (ifAbsent && awaitServer)
+        throw new Error('ifAbsent and awaitServer cannot be used together');
       if (!ifAbsent) return commitBatch(ops);
       validatePath(ifAbsent, 'doc');
       return withPlanSaveLock(storageKey, () => {

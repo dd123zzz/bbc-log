@@ -158,6 +158,8 @@ export function createFirestoreRepo(db: Firestore): Repo {
 
   return {
     async commit(ops: WriteOp[], { ifAbsent, awaitServer } = {}) {
+      if (ifAbsent && awaitServer)
+        throw new Error('ifAbsent and awaitServer cannot be used together');
       if (ops.length > MAX_BATCH_OPS)
         throw new BatchError(`A batch can contain at most ${MAX_BATCH_OPS} operations`);
       const batch = writeBatch(db);

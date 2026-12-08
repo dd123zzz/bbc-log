@@ -77,6 +77,15 @@ describe('memoryRepo atomic commit', () => {
     expect(await repo.getCollection('users/u1/bags')).toEqual({ b1: { n: 1 } });
   });
 
+  it('rejects ifAbsent combined with awaitServer and applies nothing', async () => {
+    const { repo } = mkRepo();
+    const options = { ifAbsent: 'orders/plan', awaitServer: true } as never;
+    await expect(
+      repo.commit([{ kind: 'set', path: 'orders/plan', data: { n: 1 } }], options),
+    ).rejects.toThrow('cannot be used together');
+    expect(await repo.getCollection('orders')).toEqual({});
+  });
+
   it('a failed batch leaves data and storage untouched and notifies nobody', async () => {
     const { repo, storage } = mkRepo();
     await repo.commit([{ kind: 'set', path: 'users/u1/bags/b1', data: { n: 1 } }]);

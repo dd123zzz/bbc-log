@@ -155,6 +155,15 @@ it('waits for the server and rejects with its error when awaitServer is set', as
   expect(onWriteError).not.toHaveBeenCalled();
 });
 
+it('rejects ifAbsent combined with awaitServer before touching the SDK', async () => {
+  const options = { ifAbsent: 'orders/plan', awaitServer: true } as never;
+  await expect(
+    createFirestoreRepo(db).commit([{ kind: 'delete', path: 'orders/plan' }], options),
+  ).rejects.toThrow('cannot be used together');
+  expect(sdk.writeBatch).not.toHaveBeenCalled();
+  expect(sdk.getDocsFromCache).not.toHaveBeenCalled();
+});
+
 it('holds the planned-order lock until the batch is queued in the shared cache', async () => {
   let lock = Promise.resolve();
   vi.stubGlobal('navigator', {

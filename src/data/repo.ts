@@ -18,17 +18,23 @@ export type WhereClause = [
   value: unknown,
 ];
 
-export interface CommitOptions {
-  /** Avoid recreating a planned order with the same document ID in another browser tab. */
-  ifAbsent?: string;
-  /**
-   * Resolve only once the server has accepted the batch, and reject with its error. Use it for
-   * changes whose outcome the user must see, such as approving or revoking access. By default
-   * Firestore resolves when the batch is queued locally. Ignored with `ifAbsent`. Never resolves
-   * while offline, so show a pending state. A failure is returned here, not sent to `onWriteError`.
-   */
-  awaitServer?: boolean;
-}
+/** The two options cannot be combined. Repos also throw if both are passed. */
+export type CommitOptions =
+  | {
+      /** Avoid recreating a planned order with the same document ID in another browser tab. */
+      ifAbsent?: string;
+      awaitServer?: never;
+    }
+  | {
+      /**
+       * Resolve only once the server has accepted the batch, and reject with its error. Use it for
+       * changes whose outcome the user must see, such as approving or revoking access. By default
+       * Firestore resolves when the batch is queued locally. Never resolves while offline, so show
+       * a pending state. A failure is returned here, not sent to `onWriteError`.
+       */
+      awaitServer?: boolean;
+      ifAbsent?: never;
+    };
 /**
  * Semantics mirror Firestore batched writes: writes are all-or-nothing. Batch validation rejects invalid ops
  * (undefined, NaN/Infinity, non-plain objects, sentinels inside arrays, deleteField outside
