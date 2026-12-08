@@ -1,7 +1,7 @@
 import type { WriteOp } from '../../data/repo.ts';
 import type { Invite, Order, Person, Settings } from '../../types.ts';
 import { MAX_BATCH_OPS } from '../writes/apply.ts';
-import { arrayRemove, deleteField } from '../writes/ops.ts';
+import { arrayRemove, arrayUnion, deleteField } from '../writes/ops.ts';
 import {
   hasApprovedGrant,
   hasBoundClaim,
@@ -160,22 +160,19 @@ export function approveInviteOps(
       },
     },
     ...affected.map((order): WriteOp => {
-      const previous = Object.entries(grants).filter(([, existing]) =>
-        order.viewerGrants?.includes(String(existing.revision)),
-      );
-      const viewerUids = [...new Set([...previous.map(([uid]) => uid), claimedUid])];
-      if (viewerUids.length > MAX_ORDER_VIEWERS) {
+      // arrayUnion (not whole arrays) so a stale local order cannot drop a viewer that another
+      // approval just added. It can leave an old entry behind, which is inert: reads honor only the
+      // owner's CURRENT grant revision and revisions never repeat. Revoke removes the entries it
+      // finds. The 20-viewer rule limit applies to the stored array, so count what will be stored.
+      if (new Set([...(order.viewerUids ?? []), claimedUid]).size > MAX_ORDER_VIEWERS) {
         throw new AccessError(viewerLimitMessage(order.title));
       }
       return {
         kind: 'update',
         path: 'orders/' + order.id,
         fields: {
-          viewerUids,
-          viewerGrants: [
-            ...previous.map(([, existing]) => String(existing.revision)),
-            String(revision),
-          ],
+          viewerUids: arrayUnion(claimedUid),
+          viewerGrants: arrayUnion(String(revision)),
           ...(order.people?.[personId]
             ? { ['people.' + personId + '.uid']: claimedUid }
             : {

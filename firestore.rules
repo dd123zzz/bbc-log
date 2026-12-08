@@ -20,6 +20,8 @@
 // cancelInviteOps | invites/{code} | delete open invite | owner delete
 // approveInviteOps, revokeAccessOps | users/{uid} | grants, accessRevision, accessInviteCode | one UID and matching invite transition
 // approveInviteOps, revokeAccessOps | orders/{id} | viewerUids, viewerGrants, people.{personId}.uid | owner + valid shape
+// Approve uses arrayUnion and revoke uses arrayRemove on viewerUids and viewerGrants, so concurrent approvals
+// merge. The rules see only the resulting arrays (distinct, at most 20). A partner can never write an order.
 // revokeAccessOps | invites/{code} | status | owner revokes an approved invite
 
 rules_version = '2';

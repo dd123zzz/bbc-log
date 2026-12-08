@@ -149,6 +149,56 @@ it('grants, revokes, and re-grants read access that the rule check agrees with',
   ]);
 });
 
+it('keeps both partners readable when two approvals are built from the same stale order', () => {
+  const now = '2026-12-05T12:00:00.000Z';
+  const me = { id: 'me', name: 'Me', initials: 'ME' };
+  const bee = { id: 'B', name: 'Bee', initials: 'BE' };
+  const cee = { id: 'C', name: 'Cee', initials: 'CE' };
+  const codes = { B: 'ABCDEFGH1JK1', C: 'ABCDEFGH1JK2' };
+  let store = new Map<string, Record<string, unknown>>([
+    ['users/owner', { ...DEFAULT_SETTINGS, people: [me, bee, cee], selfId: 'me' }],
+    [
+      'orders/O1',
+      {
+        ...paidOrder('O1', '2026-12-04', ['me', 'B', 'C'], 80, [['me', 8000]]),
+        ownerUid: 'owner',
+        people: { me, B: bee, C: cee },
+      },
+    ],
+  ]);
+  const settings = () => peopleWithGrants(store.get('users/owner') as unknown as Settings);
+  const order = () => store.get('orders/O1') as unknown as Order;
+  const invite = (code: string) => store.get('invites/' + code) as unknown as Invite;
+  const apply = (ops: Parameters<typeof applyOps>[1]) => (store = applyOps(store, ops, now));
+  const people = settings().people;
+  apply(createInviteOps('owner', 'Me', people[1], codes.B, now));
+  apply(createInviteOps('owner', 'Me', people[2], codes.C, now));
+  apply(claimInviteOps(invite(codes.B), { uid: 'uid-b', email: 'bee@example.com' }));
+  apply(claimInviteOps(invite(codes.C), { uid: 'uid-c', email: 'cee@example.com' }));
+
+  const staleOrder = order();
+  apply(approveInviteOps('owner', invite(codes.B), settings(), [staleOrder]));
+  // The settings listener has seen the first approval, but the order read has not.
+  apply(approveInviteOps('owner', invite(codes.C), settings(), [staleOrder]));
+
+  expect(settings().grants).toEqual({
+    'uid-b': { personId: 'B', revision: 1 },
+    'uid-c': { personId: 'C', revision: 2 },
+  });
+  expect(order().viewerUids).toEqual(['uid-b', 'uid-c']);
+  expect(order().viewerGrants).toEqual(['1', '2']);
+  expect(ruleAllowsOrderRead(order(), 'uid-b', settings().grants)).toBe(true);
+  expect(ruleAllowsOrderRead(order(), 'uid-c', settings().grants)).toBe(true);
+  expect(ruleAllowsOrderRead(order(), 'uid-other', settings().grants)).toBe(false);
+
+  // Revoking one partner from a current snapshot leaves the other readable.
+  apply(revokeAccessOps('owner', settings().people[1], settings(), [order()], invite(codes.B)));
+  expect(order().viewerUids).toEqual(['uid-c']);
+  expect(order().viewerGrants).toEqual(['2']);
+  expect(ruleAllowsOrderRead(order(), 'uid-b', settings().grants)).toBe(false);
+  expect(ruleAllowsOrderRead(order(), 'uid-c', settings().grants)).toBe(true);
+});
+
 it('finds a participant by snapshot uid', () => {
   expect(viewerPersonId(order, 'uid-b')).toBe('b');
   expect(viewerPersonId(order, 'b@example.com')).toBeUndefined();
