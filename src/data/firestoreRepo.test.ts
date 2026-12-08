@@ -128,6 +128,33 @@ it('resolves before the server responds and sends a later rejection to current l
   expect(detached).not.toHaveBeenCalled();
 });
 
+it('waits for the server and rejects with its error when awaitServer is set', async () => {
+  let accept!: () => void;
+  batch.commit.mockReturnValueOnce(
+    new Promise<void>((resolve) => {
+      accept = resolve;
+    }),
+  );
+  const repo = createFirestoreRepo(db);
+  const onWriteError = vi.fn();
+  repo.onWriteError!(onWriteError);
+  let settled = false;
+  const done = repo.commit([{ kind: 'delete', path }], { awaitServer: true }).then(() => {
+    settled = true;
+  });
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(settled).toBe(false);
+  accept();
+  await done;
+  expect(settled).toBe(true);
+
+  const denied = new Error('Permission denied');
+  batch.commit.mockRejectedValueOnce(denied);
+  await expect(repo.commit([{ kind: 'delete', path }], { awaitServer: true })).rejects.toBe(denied);
+  expect(onWriteError).not.toHaveBeenCalled();
+});
+
 it('holds the planned-order lock until the batch is queued in the shared cache', async () => {
   let lock = Promise.resolve();
   vi.stubGlobal('navigator', {

@@ -157,7 +157,7 @@ export function createFirestoreRepo(db: Firestore): Repo {
   }
 
   return {
-    async commit(ops: WriteOp[], { ifAbsent } = {}) {
+    async commit(ops: WriteOp[], { ifAbsent, awaitServer } = {}) {
       if (ops.length > MAX_BATCH_OPS)
         throw new BatchError(`A batch can contain at most ${MAX_BATCH_OPS} operations`);
       const batch = writeBatch(db);
@@ -181,6 +181,7 @@ export function createFirestoreRepo(db: Firestore): Repo {
       }
       if (ifAbsent) return commitPlan(batch, ifAbsent);
       // Firestore queues the entire batch locally. Its promise waits for a server response.
+      if (awaitServer) return batch.commit(); // the caller gets the failure, so no global report
       void batch.commit().catch(reportWriteError);
     },
 

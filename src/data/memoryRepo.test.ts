@@ -63,6 +63,20 @@ describe('memoryRepo atomic commit', () => {
     expect(savedOrder).toHaveBeenLastCalledWith({ title: 'First save' }, { fromCache: false });
   });
 
+  it('applies and validates awaitServer commits the same as default ones', async () => {
+    const { repo } = mkRepo();
+    await repo.commit([{ kind: 'set', path: 'users/u1/bags/b1', data: { n: 1 } }], {
+      awaitServer: true,
+    });
+    expect(await repo.getCollection('users/u1/bags')).toEqual({ b1: { n: 1 } });
+    await expect(
+      repo.commit([{ kind: 'update', path: 'users/u1/bags/b1', fields: { n: Number.NaN } }], {
+        awaitServer: true,
+      }),
+    ).rejects.toBeInstanceOf(BatchError);
+    expect(await repo.getCollection('users/u1/bags')).toEqual({ b1: { n: 1 } });
+  });
+
   it('a failed batch leaves data and storage untouched and notifies nobody', async () => {
     const { repo, storage } = mkRepo();
     await repo.commit([{ kind: 'set', path: 'users/u1/bags/b1', data: { n: 1 } }]);
