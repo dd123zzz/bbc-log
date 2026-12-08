@@ -148,12 +148,22 @@ it('invites, approves, and revokes access in one commit per action', async () =>
   );
 
   commit.mockClear();
-  expect(await screen.findByText('Claimed by bee@example.com')).toBeTruthy();
+  expect(await screen.findByText('Unverified account email: bee@example.com')).toBeTruthy();
+  expect(
+    screen.getByText(
+      /confirm with Bee directly \(in person or by message\) that it is their account/,
+    ),
+  ).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Approve' }).getAttribute('aria-describedby')).toBe(
+    screen.getByText(/confirm with Bee directly/).id,
+  );
   fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
   expect(await screen.findByText('Approved · bee@example.com')).toBeTruthy();
   expect(commit.mock.calls[0][1]).toEqual({ awaitServer: true });
   expect(await screen.findByText('Access approved for Bee. The server confirmed it.')).toBeTruthy();
-  expect(confirm).toHaveBeenLastCalledWith('Give bee@example.com read access to 1 orders for Bee?');
+  expect(confirm).toHaveBeenLastCalledWith(
+    'Approve unverified account email bee@example.com? BBC Log does not check that this email belongs to Bee. Only continue if you have confirmed with Bee directly. It will give this account read access to 1 orders for Bee.',
+  );
   expect(commit).toHaveBeenCalledTimes(1);
   expect(commit.mock.calls[0][0]).toHaveLength(3);
   expect((await repo.getCollection<Settings>('users')).demo.grants?.['uid-b']).toEqual({

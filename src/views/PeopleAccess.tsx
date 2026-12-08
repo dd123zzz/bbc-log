@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Button, ListRow } from '../components/index.ts';
 import { useRepo } from '../data/RepoProvider.tsx';
 import {
@@ -103,6 +103,7 @@ export default function PeopleAccess({
 }: PeopleAccessProps) {
   const repo = useRepo();
   const [outcome, setOutcome] = useState<Outcome>(null);
+  const claimNoteId = useId();
 
   // Access decisions wait for the server, so the owner sees whether they really took effect.
   function decide(
@@ -148,7 +149,7 @@ export default function PeopleAccess({
         const count = orders.filter((order) => order.participants.includes(person.id)).length;
         if (
           window.confirm(
-            `Give ${claimed.claimedEmail ?? 'this account'} read access to ${count} orders for ${person.name}?`,
+            `Approve unverified account email ${claimed.claimedEmail ?? 'unknown'}? BBC Log does not check that this email belongs to ${person.name}. Only continue if you have confirmed with ${person.name} directly. It will give this account read access to ${count} orders for ${person.name}.`,
           )
         ) {
           await repo.commit(ops, { awaitServer: true });
@@ -206,9 +207,16 @@ export default function PeopleAccess({
   } else if (invite?.status === 'claimed' && hasBoundClaim(invite)) {
     access = (
       <div className="person-access">
-        <p>Claimed by {invite.claimedEmail ?? 'a partner'}</p>
+        <p>{`Unverified account email: ${invite.claimedEmail}`}</p>
+        <p id={claimNoteId}>
+          {`BBC Log doesn't check this email. Before approving, confirm with ${person.name} directly (in person or by message) that it is their account.`}
+        </p>
         <div className="actions person-access__actions">
-          <Button disabled={disabled} onClick={() => approve(invite)}>
+          <Button
+            disabled={disabled}
+            aria-describedby={claimNoteId}
+            onClick={() => approve(invite)}
+          >
             Approve
           </Button>
           <Button variant="secondary" disabled={disabled} onClick={() => reject(invite)}>
