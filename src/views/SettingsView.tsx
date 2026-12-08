@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { PASSWORD_RESET_MESSAGE, useAuth } from '../auth/AuthProvider.tsx';
-import { takeSignOutNotice } from '../auth/signOutNotice.ts';
+import { clearSignOutNotice, peekSignOutNotice } from '../auth/signOutNotice.ts';
 import {
   Button,
   Card,
@@ -35,11 +35,8 @@ export default function SettingsView() {
   const [accountStatus, setAccountStatus] = useState<string | null>(null);
   const [accountError, setAccountError] = useState<string | null>(null);
   // A sign-out that could not finish reloads the page, so its reason arrives after boot.
-  const [signOutNotice, setSignOutNotice] = useState<string | null>(null);
-  useEffect(() => {
-    const notice = takeSignOutNotice();
-    if (notice) setSignOutNotice(notice);
-  }, []);
+  const [signOutNotice, setSignOutNotice] = useState(peekSignOutNotice);
+  useEffect(clearSignOutNotice, []);
 
   async function updateAccount(action: 'reset' | 'sign-out') {
     if (accountAction || !user) return;

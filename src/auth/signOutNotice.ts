@@ -15,13 +15,11 @@ export function saveSignOutNotice(message: string, now = Date.now()) {
   }
 }
 
-/** Returns the saved message once, then forgets it. */
-export function takeSignOutNotice(now = Date.now()): string | null {
+/** Reads the saved message without forgetting it, so it is safe to call while rendering. */
+export function peekSignOutNotice(now = Date.now()): string | null {
   try {
-    const storage = globalThis.sessionStorage;
-    const raw = storage?.getItem(KEY);
+    const raw = globalThis.sessionStorage?.getItem(KEY);
     if (!raw) return null;
-    storage.removeItem(KEY);
     const saved: unknown = JSON.parse(raw);
     if (
       typeof saved === 'object' &&
@@ -39,4 +37,19 @@ export function takeSignOutNotice(now = Date.now()): string | null {
     // Treat unreadable storage as no notice.
   }
   return null;
+}
+
+export function clearSignOutNotice() {
+  try {
+    globalThis.sessionStorage?.removeItem(KEY);
+  } catch {
+    // Nothing to clear.
+  }
+}
+
+/** Returns the saved message once, then forgets it. */
+export function takeSignOutNotice(now = Date.now()): string | null {
+  const notice = peekSignOutNotice(now);
+  clearSignOutNotice();
+  return notice;
 }
