@@ -24,7 +24,7 @@ const { sdk, batch, unsubscribe } = vi.hoisted(() => {
         error?: (cause: Error) => void,
       ) => typeof unsubscribe
     >(() => unsubscribe),
-    getDocFromCache: vi.fn(),
+    getDocsFromCache: vi.fn(),
     getDocs: vi.fn(),
     getDocsFromServer: vi.fn(),
   };
@@ -128,6 +128,42 @@ it('resolves before the server responds and sends a later rejection to current l
   expect(detached).not.toHaveBeenCalled();
 });
 
+it('waits for the server and rejects with its error when awaitServer is set', async () => {
+  let accept!: () => void;
+  batch.commit.mockReturnValueOnce(
+    new Promise<void>((resolve) => {
+      accept = resolve;
+    }),
+  );
+  const repo = createFirestoreRepo(db);
+  const onWriteError = vi.fn();
+  repo.onWriteError!(onWriteError);
+  let settled = false;
+  const done = repo.commit([{ kind: 'delete', path }], { awaitServer: true }).then(() => {
+    settled = true;
+  });
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(settled).toBe(false);
+  accept();
+  await done;
+  expect(settled).toBe(true);
+
+  const denied = new Error('Permission denied');
+  batch.commit.mockRejectedValueOnce(denied);
+  await expect(repo.commit([{ kind: 'delete', path }], { awaitServer: true })).rejects.toBe(denied);
+  expect(onWriteError).not.toHaveBeenCalled();
+});
+
+it('rejects ifAbsent combined with awaitServer before touching the SDK', async () => {
+  const options = { ifAbsent: 'orders/plan', awaitServer: true } as never;
+  await expect(
+    createFirestoreRepo(db).commit([{ kind: 'delete', path: 'orders/plan' }], options),
+  ).rejects.toThrow('cannot be used together');
+  expect(sdk.writeBatch).not.toHaveBeenCalled();
+  expect(sdk.getDocsFromCache).not.toHaveBeenCalled();
+});
+
 it('holds the planned-order lock until the batch is queued in the shared cache', async () => {
   let lock = Promise.resolve();
   vi.stubGlobal('navigator', {
@@ -140,7 +176,7 @@ it('holds the planned-order lock until the batch is queued in the shared cache',
     },
   });
   let cached = false;
-  sdk.getDocFromCache.mockImplementation(() => Promise.resolve({ exists: () => cached }));
+  sdk.getDocsFromCache.mockImplementation(() => Promise.resolve({ empty: !cached }));
   let rejectFromServer!: (error: Error) => void;
   batch.commit.mockReturnValueOnce(
     new Promise<void>((_resolve, reject) => {
@@ -163,7 +199,10 @@ it('holds the planned-order lock until the batch is queued in the shared cache',
     ),
   ).rejects.toThrow('This plan was already saved.');
   await vi.waitFor(() => expect(batch.commit).toHaveBeenCalledTimes(1));
-  expect(sdk.getDocFromCache).toHaveBeenCalledExactlyOnceWith('doc:orders/plan');
+  expect(sdk.getDocsFromCache).toHaveBeenCalledExactlyOnceWith([
+    'collection:orders',
+    ['documentId', '==', 'plan'],
+  ]);
   const update = sdk.onSnapshot.mock.calls[0][2];
   update({ exists: () => false, metadata: { hasPendingWrites: false } });
   cached = true;
@@ -184,23 +223,25 @@ it('lets a plan be retried after a queue failure and propagates cache access fai
   const plannedPath = 'orders/plan';
   const options = { ifAbsent: plannedPath };
   const ops = [{ kind: 'set', path: plannedPath, data: { title: 'Plan' } }] as const;
-  const cacheError = Object.assign(new Error('Failed to get document from IndexedDB'), {
+  const cacheError = Object.assign(new Error('Failed to get document from cache.'), {
     code: 'unavailable',
   });
-  sdk.getDocFromCache.mockRejectedValueOnce(cacheError);
+  // Any cache failure propagates, whatever its message. An uncached doc is an empty result instead.
+  sdk.getDocsFromCache.mockRejectedValueOnce(cacheError);
   await expect(repo.commit([...ops], options)).rejects.toBe(cacheError);
   expect(batch.commit).not.toHaveBeenCalled();
 
-  const notCached = Object.assign(new Error('Failed to get document from cache.'), {
-    code: 'unavailable',
-  });
   const denied = new Error('Permission denied');
-  sdk.getDocFromCache.mockRejectedValueOnce(notCached);
+  sdk.getDocsFromCache.mockResolvedValueOnce({ empty: true });
   batch.commit.mockRejectedValueOnce(denied);
   await expect(repo.commit([...ops], options)).rejects.toBe(denied);
 
-  sdk.getDocFromCache.mockResolvedValueOnce({ exists: () => false });
+  sdk.getDocsFromCache.mockResolvedValueOnce({ empty: true });
   await expect(repo.commit([...ops], options)).resolves.toBeUndefined();
+  expect(batch.commit).toHaveBeenCalledTimes(2);
+
+  sdk.getDocsFromCache.mockResolvedValueOnce({ empty: false });
+  await expect(repo.commit([...ops], options)).rejects.toThrow('This plan was already saved.');
   expect(batch.commit).toHaveBeenCalledTimes(2);
 });
 

@@ -222,7 +222,12 @@ it('allows the twentieth approved viewer, blocks the twenty-first, and permits r
   };
   const preApproval = { ...settings, grants, accessRevision: 19 };
   const allowed = approveInviteOps(ownerUid, claimed, preApproval, [order]);
-  expect(allowed[2]).toMatchObject({ fields: { viewerUids: [...order.viewerUids, 'uid-b'] } });
+  expect(allowed[2]).toMatchObject({
+    fields: {
+      viewerUids: { __op: 'arrayUnion', items: ['uid-b'] },
+      viewerGrants: { __op: 'arrayUnion', items: ['20'] },
+    },
+  });
 
   const full = {
     ...order,

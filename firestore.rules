@@ -20,6 +20,8 @@
 // cancelInviteOps | invites/{code} | delete open invite | owner delete
 // approveInviteOps, revokeAccessOps | users/{uid} | grants, accessRevision, accessInviteCode | one UID and matching invite transition
 // approveInviteOps, revokeAccessOps | orders/{id} | viewerUids, viewerGrants, people.{personId}.uid | owner + valid shape
+// Approve uses arrayUnion and revoke uses arrayRemove on viewerUids and viewerGrants, so concurrent approvals
+// merge. The rules see only the resulting arrays (distinct, at most 20). A partner can never write an order.
 // revokeAccessOps | invites/{code} | status | owner revokes an approved invite
 
 rules_version = '2';
@@ -178,6 +180,7 @@ service cloud.firestore {
       return grant != null && string(grant.revision) in order.viewerGrants;
     }
 
+    // Mirrored by ruleAllowsOrderRead in src/lib/access/index.ts. Change both together.
     // Partner queries pin ownerUid and array-contains the current revision from that owner's grant.
     function isApprovedViewer(order) {
       return request.auth != null
@@ -270,7 +273,10 @@ service cloud.firestore {
     }
 
     match /orders/{id} {
-      allow get: if resource == null || isOwner(resource.data.ownerUid) || isApprovedViewer(resource.data);
+      // Signed-out users cannot probe order IDs. Signed-in users can still tell a missing ID from an
+      // unreadable one, which is acceptable because order IDs are random.
+      allow get: if request.auth != null
+        && (resource == null || isOwner(resource.data.ownerUid) || isApprovedViewer(resource.data));
       allow list: if isOwner(resource.data.ownerUid) || isApprovedViewer(resource.data);
       allow create: if isOwner(request.resource.data.ownerUid)
         && validOrder(id, request.resource.data, false) && currentOrderEdit(request.resource.data, 0);

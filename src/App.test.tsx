@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import App from './App.tsx';
 import { AuthProvider } from './auth/AuthProvider.tsx';
 import AuthGate from './auth/AuthGate.tsx';
+import { BLOCKED_SIGN_OUT_MESSAGE, saveSignOutNotice } from './auth/signOutNotice.ts';
 import { RepoProvider } from './data/RepoProvider.tsx';
 import { createMemoryRepo } from './data/memoryRepo.ts';
 
@@ -27,6 +28,7 @@ const auth = vi.hoisted(() => {
     reset: vi.fn<(auth: unknown, email: string) => Promise<void>>(async () => {}),
     signOut: vi.fn(async () => listener(null)),
     terminate: vi.fn(async () => {}),
+    pending: vi.fn<(db: unknown) => Promise<void>>(async () => {}),
     clearPersistence: vi.fn(async () => {}),
     reload: vi.fn(),
   };
@@ -37,6 +39,7 @@ vi.mock('./firebase.ts', () => ({
 }));
 vi.mock('firebase/firestore', () => ({
   terminate: auth.terminate,
+  waitForPendingWrites: auth.pending,
   clearIndexedDbPersistence: auth.clearPersistence,
 }));
 vi.mock('firebase/auth', () => ({
@@ -132,9 +135,15 @@ describe('Email and password sign-in', () => {
     );
     expect(auth.reset).toHaveBeenCalledExactlyOnceWith(auth.instance, 'owner@example.com');
 
-    auth.clearPersistence.mockRejectedValueOnce(new Error('Another tab is open'));
+    auth.pending.mockReturnValueOnce(new Promise(() => {}));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
-    expect((await screen.findByRole('alert')).textContent).toMatch('Could not clear local data.');
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    vi.useRealTimers();
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      "Some changes haven't synced yet. Reconnect, then sign out.",
+    );
+    expect(auth.terminate).not.toHaveBeenCalled();
     expect(auth.signOut).not.toHaveBeenCalled();
     expect(auth.reload).not.toHaveBeenCalled();
 
@@ -148,6 +157,29 @@ describe('Email and password sign-in', () => {
     );
     expect(auth.clearPersistence).toHaveBeenCalledBefore(auth.signOut);
     expect(auth.signOut).toHaveBeenCalledBefore(auth.reload);
+  });
+
+  it('shows the reason a sign-out could not finish after the page reloads', async () => {
+    window.history.replaceState(null, '', '#/settings');
+    saveSignOutNotice(BLOCKED_SIGN_OUT_MESSAGE);
+    auth.observe.mockImplementationOnce((_auth, cb) => {
+      cb({ uid: 'real-user', email: 'owner@example.com', displayName: 'Owner' });
+      return () => {};
+    });
+    render(
+      <AuthProvider demo={false}>
+        <AuthGate>
+          <RepoProvider repo={createMemoryRepo({ storage: null })}>
+            <App />
+          </RepoProvider>
+        </AuthGate>
+      </AuthProvider>,
+    );
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Close other BBC Log tabs or the installed app, then sign out again.',
+    );
+    expect(sessionStorage.getItem('bbc-log-sign-out-notice')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
   });
 
   it.each([undefined, 'auth/user-not-found', 'auth/network-request-failed'])(

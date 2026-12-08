@@ -1,3 +1,4 @@
+const NAVIGATION_TIMEOUT_MS = 3500;
 const scope = self.registration.scope;
 const cachePrefix = `bbc-log-shell:${scope}:`;
 const cacheName = `${cachePrefix}${BUILD_ID}`;
@@ -34,10 +35,28 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request).catch(async () => {
+      (async () => {
         const cache = await caches.open(cacheName);
-        return (await cache.match(indexUrl)) ?? Response.error();
-      }),
+        const cachedIndex = async () => (await cache.match(indexUrl)) ?? Response.error();
+        // A slow network must not leave the installed app blank: race it against a timeout.
+        // Navigation responses are never written to the cache; the install precache is the
+        // source of truth so the cached index always matches the cached hashed assets.
+        const network = fetch(request);
+        let timer;
+        const timeout = new Promise((resolve) => {
+          timer = setTimeout(() => resolve(null), NAVIGATION_TIMEOUT_MS);
+        });
+        try {
+          const first = await Promise.race([network, timeout]);
+          if (first) return first;
+          // Timed out: prefer the cached shell, but wait for the network if it was evicted.
+          return (await cache.match(indexUrl)) ?? (await network);
+        } catch {
+          return cachedIndex();
+        } finally {
+          clearTimeout(timer);
+        }
+      })(),
     );
   } else if (shellUrls.has(request.url)) {
     event.respondWith(

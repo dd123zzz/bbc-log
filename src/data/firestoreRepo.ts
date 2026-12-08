@@ -5,7 +5,7 @@ import {
   deleteField,
   doc,
   documentId,
-  getDocFromCache,
+  getDocsFromCache,
   getDocs,
   getDocsFromServer,
   increment,
@@ -119,19 +119,15 @@ export function createFirestoreRepo(db: Firestore): Repo {
     validatePath(path, 'doc');
     const ref = doc(db, path);
     await withPlanSaveLock(path, async () => {
-      const previous = await getDocFromCache(ref).catch((error: unknown) => {
-        // Firestore also uses `unavailable` for IndexedDB failures. Only an uncached doc can be ignored.
-        if (
-          error instanceof Error &&
-          'code' in error &&
-          error.code === 'unavailable' &&
-          error.message.startsWith('Failed to get document from cache.')
-        ) {
-          return null;
-        }
-        throw error;
-      });
-      if (previous?.exists()) throw new Error(PLAN_ALREADY_SAVED);
+      // A query over the cache returns an empty result for an uncached doc, so no SDK error text is needed.
+      const slash = path.lastIndexOf('/');
+      const cached = await getDocsFromCache(
+        query(
+          collection(db, path.slice(0, slash)),
+          where(documentId(), '==', path.slice(slash + 1)),
+        ),
+      );
+      if (!cached.empty) throw new Error(PLAN_ALREADY_SAVED);
 
       // Release only once the order is visible in the shared cache, while still supporting offline writes.
       let stop: Unsubscribe = () => {};
@@ -161,7 +157,9 @@ export function createFirestoreRepo(db: Firestore): Repo {
   }
 
   return {
-    async commit(ops: WriteOp[], { ifAbsent } = {}) {
+    async commit(ops: WriteOp[], { ifAbsent, awaitServer } = {}) {
+      if (ifAbsent && awaitServer)
+        throw new Error('ifAbsent and awaitServer cannot be used together');
       if (ops.length > MAX_BATCH_OPS)
         throw new BatchError(`A batch can contain at most ${MAX_BATCH_OPS} operations`);
       const batch = writeBatch(db);
@@ -185,6 +183,7 @@ export function createFirestoreRepo(db: Firestore): Repo {
       }
       if (ifAbsent) return commitPlan(batch, ifAbsent);
       // Firestore queues the entire batch locally. Its promise waits for a server response.
+      if (awaitServer) return batch.commit(); // the caller gets the failure, so no global report
       void batch.commit().catch(reportWriteError);
     },
 
