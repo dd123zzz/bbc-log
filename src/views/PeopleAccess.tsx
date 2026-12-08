@@ -13,6 +13,7 @@ import {
 } from '../lib/access/index.ts';
 import { hasApprovedGrant, hasBoundClaim } from '../lib/access/grants.ts';
 import type { Invite, Order, Person, Settings } from '../types.ts';
+import { ErrorText } from './sheets/fields.tsx';
 
 interface PeopleAccessProps {
   person: Person;
@@ -24,6 +25,8 @@ interface PeopleAccessProps {
   onEdit: () => void;
   perform: (write: () => Promise<void>) => Promise<void>;
 }
+
+type Outcome = { kind: 'pending' | 'done' | 'error'; text: string } | null;
 
 function makeInviteCode() {
   const randomBytes = globalThis.crypto.getRandomValues(new Uint8Array(12));
@@ -99,6 +102,24 @@ export default function PeopleAccess({
   perform,
 }: PeopleAccessProps) {
   const repo = useRepo();
+  const [outcome, setOutcome] = useState<Outcome>(null);
+
+  // Access decisions wait for the server, so the owner sees whether they really took effect.
+  function decide(
+    steps: { pending: string; done: string; failed: string },
+    write: () => Promise<boolean>,
+  ) {
+    if (outcome?.kind === 'pending') return;
+    void perform(async () => {
+      setOutcome({ kind: 'pending', text: steps.pending });
+      try {
+        setOutcome((await write()) ? { kind: 'done', text: steps.done } : null);
+      } catch (cause) {
+        const reason = cause instanceof Error && cause.message ? ' ' + cause.message : '';
+        setOutcome({ kind: 'error', text: steps.failed + reason });
+      }
+    });
+  }
 
   async function ownerOrders() {
     return Object.values(
@@ -115,28 +136,60 @@ export default function PeopleAccess({
   }
 
   function approve(claimed: Invite) {
-    void perform(async () => {
-      const orders = await ownerOrders();
-      const ops = approveInviteOps(ownerUid, claimed, settings, orders);
-      const count = orders.filter((order) => order.participants.includes(person.id)).length;
-      if (
-        window.confirm(
-          `Give ${claimed.claimedEmail ?? 'this account'} read access to ${count} orders for ${person.name}?`,
-        )
-      ) {
-        await repo.commit(ops);
-      }
-    });
+    decide(
+      {
+        pending: `Approving ${person.name}. Waiting for the server to confirm…`,
+        done: `Access approved for ${person.name}. The server confirmed it.`,
+        failed: `Access was not approved for ${person.name}.`,
+      },
+      async () => {
+        const orders = await ownerOrders();
+        const ops = approveInviteOps(ownerUid, claimed, settings, orders);
+        const count = orders.filter((order) => order.participants.includes(person.id)).length;
+        if (
+          window.confirm(
+            `Give ${claimed.claimedEmail ?? 'this account'} read access to ${count} orders for ${person.name}?`,
+          )
+        ) {
+          await repo.commit(ops, { awaitServer: true });
+          return true;
+        }
+        return false;
+      },
+    );
   }
 
   function revoke() {
     if (!invite) return;
-    void perform(async () => {
-      const orders = await ownerOrders();
-      if (window.confirm(`Revoke read access for ${person.name}?`)) {
-        await repo.commit(revokeAccessOps(ownerUid, person, settings, orders, invite));
-      }
-    });
+    decide(
+      {
+        pending: `Revoking access for ${person.name}. Waiting for the server to confirm…`,
+        done: `Access revoked for ${person.name}. The server confirmed it.`,
+        failed: `Access was not revoked for ${person.name}.`,
+      },
+      async () => {
+        const orders = await ownerOrders();
+        if (!window.confirm(`Revoke read access for ${person.name}?`)) return false;
+        await repo.commit(revokeAccessOps(ownerUid, person, settings, orders, invite), {
+          awaitServer: true,
+        });
+        return true;
+      },
+    );
+  }
+
+  function reject(claimed: Invite) {
+    decide(
+      {
+        pending: `Rejecting ${person.name}'s claim. Waiting for the server to confirm…`,
+        done: `Claim rejected for ${person.name}. The server confirmed it.`,
+        failed: `The claim was not rejected for ${person.name}.`,
+      },
+      async () => {
+        await repo.commit(rejectInviteOps(claimed), { awaitServer: true });
+        return true;
+      },
+    );
   }
 
   let access;
@@ -158,11 +211,7 @@ export default function PeopleAccess({
           <Button disabled={disabled} onClick={() => approve(invite)}>
             Approve
           </Button>
-          <Button
-            variant="secondary"
-            disabled={disabled}
-            onClick={() => void perform(() => repo.commit(rejectInviteOps(invite)))}
-          >
+          <Button variant="secondary" disabled={disabled} onClick={() => reject(invite)}>
             Reject
           </Button>
         </div>
@@ -183,11 +232,7 @@ export default function PeopleAccess({
           Reopen invite
         </Button>
         {invite.status === 'claimed' && (
-          <Button
-            variant="secondary"
-            disabled={disabled}
-            onClick={() => void perform(() => repo.commit(rejectInviteOps(invite)))}
-          >
+          <Button variant="secondary" disabled={disabled} onClick={() => reject(invite)}>
             Reject
           </Button>
         )}
@@ -224,13 +269,28 @@ export default function PeopleAccess({
     );
   }
 
+  const status = outcome && (
+    <div className="person-access person-access--status">
+      {outcome.kind === 'error' ? (
+        <ErrorText message={outcome.text} />
+      ) : (
+        <p role="status">{outcome.text}</p>
+      )}
+    </div>
+  );
+
   return (
     <ListRow
       title={person.name}
       detail={person.email}
       trailing={person.initials}
       onClick={onEdit}
-      actions={access}
+      actions={
+        <>
+          {access}
+          {status}
+        </>
+      }
     />
   );
 }

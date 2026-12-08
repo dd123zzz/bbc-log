@@ -237,6 +237,14 @@ textarea.field__input {
   font-size: var(--fs-footnote);
 }
 
+.person-access--status {
+  padding-block: 0 8px;
+}
+
+.person-access .form-error {
+  color: var(--negative);
+}
+
 .person-access__actions {
   justify-content: end;
   flex-wrap: wrap;

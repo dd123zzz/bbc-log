@@ -151,6 +151,8 @@ it('invites, approves, and revokes access in one commit per action', async () =>
   expect(await screen.findByText('Claimed by bee@example.com')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
   expect(await screen.findByText('Approved · bee@example.com')).toBeTruthy();
+  expect(commit.mock.calls[0][1]).toEqual({ awaitServer: true });
+  expect(await screen.findByText('Access approved for Bee. The server confirmed it.')).toBeTruthy();
   expect(confirm).toHaveBeenLastCalledWith('Give bee@example.com read access to 1 orders for Bee?');
   expect(commit).toHaveBeenCalledTimes(1);
   expect(commit.mock.calls[0][0]).toHaveLength(3);
@@ -165,7 +167,11 @@ it('invites, approves, and revokes access in one commit per action', async () =>
     .spyOn(repo, 'getCollection')
     .mockRejectedValueOnce(new Error('Connect to the internet to check existing data.'));
   fireEvent.click(screen.getByRole('button', { name: 'Revoke access' }));
-  expect(await screen.findByText('Connect to the internet to check existing data.')).toBeTruthy();
+  expect(
+    await screen.findByText(
+      'Access was not revoked for Bee. Connect to the internet to check existing data.',
+    ),
+  ).toBeTruthy();
   expect(lookup).toHaveBeenCalledWith('orders', { where: [['ownerUid', '==', 'demo']] });
   expect(confirm).toHaveBeenCalledTimes(1);
   expect(commit).not.toHaveBeenCalled();
@@ -213,4 +219,92 @@ it('keeps a legacy claim email out of the approval UI and lets the owner reopen 
   expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Reopen invite' }));
   expect(await screen.findByText('Invited')).toBeTruthy();
+});
+
+async function claimedRepo() {
+  const repo = createMemoryRepo({ storage: null });
+  const me = { id: 'me', name: 'Daniel', initials: 'D' };
+  const partner = { id: 'B', name: 'Bee', initials: 'BE' };
+  const shared: Order = {
+    ...paidOrder('O1', '2026-12-05', ['me', 'B'], 80, [['me', 8000]]),
+    ownerUid: 'demo',
+    people: { me, B: partner },
+  };
+  await repo.commit([
+    ...savePeopleOps('demo', [me, partner], 'me'),
+    { kind: 'set', path: 'orders/O1', data: { ...shared } },
+    {
+      kind: 'set',
+      path: 'invites/ABCDEFGH1JK1',
+      data: {
+        code: 'ABCDEFGH1JK1',
+        ownerUid: 'demo',
+        ownerName: 'Daniel',
+        personId: 'B',
+        personName: 'Bee',
+        status: 'claimed',
+        claimedUid: 'uid-b',
+        claimedEmail: 'bee@example.com',
+        claimVersion: 1,
+        createdAt: '2026-12-05T00:00:00Z',
+        v: 1,
+      },
+    },
+  ]);
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  return repo;
+}
+
+it('shows a pending state and blocks a second approval until the server answers', async () => {
+  const repo = await claimedRepo();
+  let accept!: () => void;
+  const real = repo.commit.bind(repo);
+  const commit = vi.spyOn(repo, 'commit').mockImplementation(async (ops, options) => {
+    await real(ops, options);
+    await new Promise<void>((resolve) => {
+      accept = resolve;
+    });
+  });
+  renderPeople(repo);
+  fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+  expect((await screen.findByRole('status')).textContent).toBe(
+    'Approving Bee. Waiting for the server to confirm…',
+  );
+  for (const button of screen.getAllByRole<HTMLButtonElement>('button', {
+    name: /Revoke|Reject|Approve/,
+  })) {
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+  }
+  expect(commit).toHaveBeenCalledTimes(1);
+  expect(commit.mock.calls[0][1]).toEqual({ awaitServer: true });
+
+  await act(async () => accept());
+  expect(await screen.findByText('Access approved for Bee. The server confirmed it.')).toBeTruthy();
+});
+
+it('shows the server error next to the action when an approval is refused', async () => {
+  const repo = await claimedRepo();
+  const real = repo.commit.bind(repo);
+  vi.spyOn(repo, 'commit').mockImplementation(async (ops, options) => {
+    if (options?.awaitServer) throw new Error('Missing or insufficient permissions.');
+    return real(ops, options);
+  });
+  renderPeople(repo);
+  fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+  const alert = await screen.findByRole('alert');
+  expect(alert.textContent).toBe(
+    'Access was not approved for Bee. Missing or insufficient permissions.',
+  );
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Approve' }).disabled).toBe(false);
+  expect(screen.queryByText(/The server confirmed it/)).toBeNull();
+});
+
+it('rejects a claim with a server-confirmed commit', async () => {
+  const repo = await claimedRepo();
+  const commit = vi.spyOn(repo, 'commit');
+  renderPeople(repo);
+  fireEvent.click(await screen.findByRole('button', { name: 'Reject' }));
+  expect(await screen.findByText('Claim rejected for Bee. The server confirmed it.')).toBeTruthy();
+  expect(commit.mock.calls[0][1]).toEqual({ awaitServer: true });
 });
