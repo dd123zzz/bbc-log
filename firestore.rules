@@ -178,6 +178,7 @@ service cloud.firestore {
       return grant != null && string(grant.revision) in order.viewerGrants;
     }
 
+    // Mirrored by ruleAllowsOrderRead in src/lib/access/index.ts. Change both together.
     // Partner queries pin ownerUid and array-contains the current revision from that owner's grant.
     function isApprovedViewer(order) {
       return request.auth != null

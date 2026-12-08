@@ -1,10 +1,10 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS } from '../../types.ts';
 import { saveOrderOps } from '../splits/index.ts';
 import { savePeopleOps } from '../writes/settings.ts';
 import { peopleWithGrants } from './grants.ts';
 import { paidOrder } from '../settle/settleFixtures.ts';
-import { canReadOrder, viewerPersonId } from './index.ts';
+import { canReadOrder, ruleAllowsOrderRead, viewerPersonId } from './index.ts';
 
 const order = {
   ...paidOrder('order', '2026-12-04', ['a', 'b'], 80, [['a', 8000]]),
@@ -20,17 +20,69 @@ it.each([
   ['the owner', { uid: 'owner' }, true],
   ['a listed account', { uid: 'uid-b' }, true],
   ['an unlisted account with the same email', { uid: 'other', email: 'b@example.com' }, false],
-])('checks whether %s can read an order', (_description, viewer, allowed) => {
-  expect(canReadOrder(order, viewer.uid)).toBe(allowed);
-});
+])(
+  'lists an order for %s in the client filter (viewerUids only, not the security rule)',
+  (_description, viewer, allowed) => {
+    expect(canReadOrder(order, viewer.uid)).toBe(allowed);
+  },
+);
 
-it('ignores legacy viewer emails', () => {
+it('ignores legacy viewer emails in the client listing filter', () => {
   const legacy = { ...order, viewerEmails: ['b@example.com'] };
   expect(canReadOrder(legacy, 'other')).toBe(false);
   const withoutViewerUids = { ...legacy } as Partial<typeof legacy>;
   delete withoutViewerUids.viewerUids;
   expect(canReadOrder(withoutViewerUids as typeof order, 'uid-b')).toBe(false);
   expect(canReadOrder(withoutViewerUids as typeof order, 'owner')).toBe(true);
+});
+
+describe('ruleAllowsOrderRead (mirrors isApprovedViewer in firestore.rules)', () => {
+  const granted = { ...order, viewerGrants: ['1'] };
+  const grants = { 'uid-b': { personId: 'b', revision: 1 } };
+
+  it('always allows the owner', () => {
+    expect(ruleAllowsOrderRead(order, 'owner', undefined)).toBe(true);
+    expect(ruleAllowsOrderRead(order, 'owner', grants)).toBe(true);
+  });
+
+  it('allows a viewer whose current grant revision is listed on the order', () => {
+    expect(ruleAllowsOrderRead(granted, 'uid-b', grants)).toBe(true);
+  });
+
+  it('denies a uid listed in viewerUids that has no grant', () => {
+    expect(ruleAllowsOrderRead(granted, 'uid-b', {})).toBe(false);
+    expect(ruleAllowsOrderRead(granted, 'uid-b', undefined)).toBe(false);
+    expect(ruleAllowsOrderRead(granted, 'uid-c', grants)).toBe(false);
+  });
+
+  it('denies a grant that was revoked (removed from the settings map)', () => {
+    expect(ruleAllowsOrderRead(granted, 'uid-b', { 'uid-x': grants['uid-b'] })).toBe(false);
+  });
+
+  it('denies when the grant revision is not listed on the order', () => {
+    expect(ruleAllowsOrderRead(granted, 'uid-b', { 'uid-b': { personId: 'b', revision: 2 } })).toBe(
+      false,
+    );
+  });
+
+  it('denies an order still carrying the old revision after re-approval', () => {
+    const reapproved = { 'uid-b': { personId: 'b', revision: 3 } };
+    expect(ruleAllowsOrderRead({ ...order, viewerGrants: ['1'] }, 'uid-b', reapproved)).toBe(false);
+    expect(ruleAllowsOrderRead({ ...order, viewerGrants: ['1', '3'] }, 'uid-b', reapproved)).toBe(
+      true,
+    );
+  });
+
+  it('denies a missing or non-array viewerGrants', () => {
+    expect(ruleAllowsOrderRead(order, 'uid-b', grants)).toBe(false);
+    const malformed = { ...order, viewerGrants: '1' as unknown as string[] };
+    expect(ruleAllowsOrderRead(malformed, 'uid-b', grants)).toBe(false);
+  });
+
+  it('denies a signed-out reader and does not match inherited property names', () => {
+    expect(ruleAllowsOrderRead(granted, '', grants)).toBe(false);
+    expect(ruleAllowsOrderRead(granted, 'toString', grants)).toBe(false);
+  });
 });
 
 it('finds a participant by snapshot uid', () => {
