@@ -4,7 +4,18 @@ import { saveOrderOps } from '../splits/index.ts';
 import { savePeopleOps } from '../writes/settings.ts';
 import { peopleWithGrants } from './grants.ts';
 import { paidOrder } from '../settle/settleFixtures.ts';
-import { canReadOrder, ruleAllowsOrderRead, viewerPersonId } from './index.ts';
+import { applyOps } from '../writes/apply.ts';
+import {
+  approveInviteOps,
+  canReadOrder,
+  claimInviteOps,
+  createInviteOps,
+  reopenInviteOps,
+  revokeAccessOps,
+  ruleAllowsOrderRead,
+  viewerPersonId,
+} from './index.ts';
+import type { Invite, Order, Settings } from '../../types.ts';
 
 const order = {
   ...paidOrder('order', '2026-12-04', ['a', 'b'], 80, [['a', 8000]]),
@@ -83,6 +94,59 @@ describe('ruleAllowsOrderRead (mirrors isApprovedViewer in firestore.rules)', ()
     expect(ruleAllowsOrderRead(granted, '', grants)).toBe(false);
     expect(ruleAllowsOrderRead(granted, 'toString', grants)).toBe(false);
   });
+});
+
+it('grants, revokes, and re-grants read access that the rule check agrees with', () => {
+  const now = '2026-12-05T12:00:00.000Z';
+  const me = { id: 'me', name: 'Me', initials: 'ME' };
+  const bee = { id: 'B', name: 'Bee', initials: 'BE' };
+  const orderIds = ['O1', 'O2'];
+  const code = 'ABCDEFGH1JK1';
+  let store = new Map<string, Record<string, unknown>>([
+    ['users/owner', { ...DEFAULT_SETTINGS, people: [me, bee], selfId: 'me' }],
+    ...orderIds.map((id): [string, Record<string, unknown>] => [
+      'orders/' + id,
+      {
+        ...paidOrder(id, '2026-12-04', ['me', 'B'], 80, [['me', 8000]]),
+        ownerUid: 'owner',
+        people: { me, B: bee },
+      },
+    ]),
+  ]);
+  const settings = () => peopleWithGrants(store.get('users/owner') as unknown as Settings);
+  const orders = () => orderIds.map((id) => store.get('orders/' + id) as unknown as Order);
+  const invite = () => store.get('invites/' + code) as unknown as Invite;
+  const apply = (ops: Parameters<typeof applyOps>[1]) => (store = applyOps(store, ops, now));
+  const readable = (uid: string) =>
+    orders().map((order) => ruleAllowsOrderRead(order, uid, settings().grants));
+
+  apply(createInviteOps('owner', 'Me', settings().people[1], code, now));
+  apply(claimInviteOps(invite(), { uid: 'uid-b', email: 'bee@example.com' }));
+  expect(readable('uid-b')).toEqual([false, false]);
+
+  apply(approveInviteOps('owner', invite(), settings(), orders()));
+  expect(settings().grants).toEqual({ 'uid-b': { personId: 'B', revision: 1 } });
+  expect(readable('uid-b')).toEqual([true, true]);
+  expect(readable('uid-other')).toEqual([false, false]);
+  expect(readable('owner')).toEqual([true, true]);
+
+  apply(revokeAccessOps('owner', settings().people[1], settings(), orders(), invite()));
+  expect(settings().grants).toEqual({});
+  expect(orders().map((order) => order.viewerUids)).toEqual([[], []]);
+  expect(readable('uid-b')).toEqual([false, false]);
+
+  apply(reopenInviteOps(invite()));
+  apply(claimInviteOps(invite(), { uid: 'uid-b', email: 'bee@example.com' }));
+  apply(approveInviteOps('owner', invite(), settings(), orders()));
+  expect(settings().grants).toEqual({ 'uid-b': { personId: 'B', revision: 3 } });
+  expect(orders().map((order) => order.viewerGrants)).toEqual([['3'], ['3']]);
+  expect(readable('uid-b')).toEqual([true, true]);
+  // The revision-1 grant no longer opens the re-approved orders.
+  const stale = { 'uid-b': { personId: 'B', revision: 1 } };
+  expect(orders().map((order) => ruleAllowsOrderRead(order, 'uid-b', stale))).toEqual([
+    false,
+    false,
+  ]);
 });
 
 it('finds a participant by snapshot uid', () => {
