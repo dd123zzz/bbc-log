@@ -162,7 +162,7 @@ describe('Email and password sign-in', () => {
   it('shows the reason a sign-out could not finish after the page reloads', async () => {
     window.history.replaceState(null, '', '#/settings');
     saveSignOutNotice(BLOCKED_SIGN_OUT_MESSAGE);
-    auth.observe.mockImplementationOnce((_auth: unknown, cb: (user: unknown) => void) => {
+    auth.observe.mockImplementationOnce((_auth, cb) => {
       cb({ uid: 'real-user', email: 'owner@example.com', displayName: 'Owner' });
       return () => {};
     });
