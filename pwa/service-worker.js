@@ -39,20 +39,18 @@ self.addEventListener('fetch', (event) => {
         const cache = await caches.open(cacheName);
         const cachedIndex = async () => (await cache.match(indexUrl)) ?? Response.error();
         // A slow network must not leave the installed app blank: race it against a timeout.
-        // The fetch keeps running after a timeout so a late, ok response still refreshes the cache.
-        const network = fetch(request).then((response) => {
-          if (response.ok && (request.url === scope || request.url === indexUrl)) {
-            const stored = cache.put(indexUrl, response.clone()).catch(() => {});
-            if (typeof event.waitUntil === 'function') event.waitUntil(stored);
-          }
-          return response;
-        });
+        // Navigation responses are never written to the cache; the install precache is the
+        // source of truth so the cached index always matches the cached hashed assets.
+        const network = fetch(request);
         let timer;
         const timeout = new Promise((resolve) => {
           timer = setTimeout(() => resolve(null), NAVIGATION_TIMEOUT_MS);
         });
         try {
-          return (await Promise.race([network, timeout])) ?? (await cachedIndex());
+          const first = await Promise.race([network, timeout]);
+          if (first) return first;
+          // Timed out: prefer the cached shell, but wait for the network if it was evicted.
+          return (await cache.match(indexUrl)) ?? (await network);
         } catch {
           return cachedIndex();
         } finally {

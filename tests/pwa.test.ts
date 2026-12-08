@@ -189,7 +189,7 @@ it('deletes stale shell caches on activate and leaves other caches alone', async
   expect(worker.claim).toHaveBeenCalledOnce();
 });
 
-it('serves the cached index when the network is slower than the timeout, then refreshes it', async () => {
+it('serves the cached index when the network is slower than the timeout', async () => {
   vi.useFakeTimers();
   try {
     const stores = new Map([[`${prefix}new`, new Map([[indexUrl, new Response('cached')]])]]);
@@ -206,29 +206,31 @@ it('serves the cached index when the network is slower than the timeout, then re
     await vi.advanceTimersByTimeAsync(200);
     expect(await (await pending).text()).toBe('cached');
 
+    // A late network response must not touch the cache.
     resolveNetwork(new Response('fresh'));
-    await Promise.all(worker.waited);
-    expect(worker.put).toHaveBeenCalledWith(indexUrl, expect.any(Response));
-    expect(await stores.get(`${prefix}new`)?.get(indexUrl)?.text()).toBe('fresh');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(worker.put).not.toHaveBeenCalled();
+    expect(await stores.get(`${prefix}new`)?.get(indexUrl)?.text()).toBe('cached');
+    expect(worker.waited).toHaveLength(0);
   } finally {
     vi.useRealTimers();
   }
 });
 
-it('serves a fast network response without waiting for the timeout', async () => {
+it('serves a fast network response without waiting for the timeout or caching it', async () => {
   vi.useFakeTimers();
   try {
     const stores = new Map([[`${prefix}new`, new Map([[indexUrl, new Response('cached')]])]]);
     const worker = loadWorker({ stores });
     expect(await (await worker.navigate()).text()).toBe('network');
-    await Promise.all(worker.waited);
-    expect(worker.put).toHaveBeenCalledOnce();
+    expect(worker.put).not.toHaveBeenCalled();
+    expect(worker.waited).toHaveLength(0);
   } finally {
     vi.useRealTimers();
   }
 });
 
-it('falls back to the cached index when the network fails, and does not cache failures', async () => {
+it('falls back to the cached index when the network fails, and never caches responses', async () => {
   const stores = new Map([[`${prefix}new`, new Map([[indexUrl, new Response('cached')]])]]);
   const worker = loadWorker({
     stores,
@@ -241,4 +243,20 @@ it('falls back to the cached index when the network fails, and does not cache fa
   const errorWorker = loadWorker({ network: async () => new Response('boom', { status: 500 }) });
   expect((await errorWorker.navigate()).status).toBe(500);
   expect(errorWorker.put).not.toHaveBeenCalled();
+});
+
+it('waits for the network when the timeout wins but the cached index is gone', async () => {
+  vi.useFakeTimers();
+  try {
+    let resolveNetwork!: (response: Response) => void;
+    const worker = loadWorker({
+      network: () => new Promise<Response>((resolve) => (resolveNetwork = resolve)),
+    });
+    const pending = worker.navigate();
+    await vi.advanceTimersByTimeAsync(4000);
+    resolveNetwork(new Response('late network'));
+    expect(await (await pending).text()).toBe('late network');
+  } finally {
+    vi.useRealTimers();
+  }
 });
