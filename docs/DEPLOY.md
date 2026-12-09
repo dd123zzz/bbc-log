@@ -6,32 +6,37 @@ All steps below are done by the user. Agents never push, deploy, or change GitHu
 
 Replace `bbc.example.com` with your subdomain and `USERNAME` with your GitHub username.
 
-## 1. Create the GitHub repo (don't push yet)
+## 1. Create the GitHub repo on github.com (don't push yet)
 
 Free GitHub Pages needs a public repo. The private fixture and `.env.local` are gitignored and have never been committed.
 
-```sh
-gh repo create bbc-log --public --source . --remote origin
-```
+1. On github.com, click **+** (top right) → **New repository**.
+2. Repository name: `bbc-log`. Visibility: **Public**.
+3. Leave **Add a README**, **.gitignore**, and **license** all off. The repo must start empty, or the first push is rejected.
+4. Click **Create repository**.
+5. Link the local repo to it. The empty repo's page shows this URL under "Quick setup":
+
+   ```sh
+   git remote add origin https://github.com/USERNAME/bbc-log.git
+   ```
 
 ## 2. Set the repository variables
 
 These are build-time values. They end up in the public bundle anyway, so they're **variables**, not secrets. Data is protected by the Firestore rules. Copy the values from `.env.local`.
 
-Settings → Secrets and variables → Actions → **Variables** tab, or:
+In the repo: **Settings** → **Secrets and variables** → **Actions** → **Variables** tab → **New repository variable**. Add one per row, using the name exactly as shown:
 
-```sh
-gh variable set VITE_FIREBASE_API_KEY --body "..."
-gh variable set VITE_FIREBASE_AUTH_DOMAIN --body "..."
-gh variable set VITE_FIREBASE_PROJECT_ID --body "..."
-gh variable set VITE_FIREBASE_APP_ID --body "..."
-gh variable set VITE_FIREBASE_STORAGE_BUCKET --body "..."
-gh variable set VITE_FIREBASE_MESSAGING_SENDER_ID --body "..."
-# Optional, only if App Check is set up:
-gh variable set VITE_APPCHECK_SITE_KEY --body "..."
-```
+| Name | Required |
+|---|---|
+| `VITE_FIREBASE_API_KEY` | Yes |
+| `VITE_FIREBASE_AUTH_DOMAIN` | Yes |
+| `VITE_FIREBASE_PROJECT_ID` | Yes |
+| `VITE_FIREBASE_APP_ID` | Yes |
+| `VITE_FIREBASE_STORAGE_BUCKET` | Recommended |
+| `VITE_FIREBASE_MESSAGING_SENDER_ID` | Recommended |
+| `VITE_APPCHECK_SITE_KEY` | Only if App Check is set up |
 
-Never set `VITE_APPCHECK_DEBUG_TOKEN` or `VITE_USE_EMULATOR` for production.
+Use the **Variables** tab, not **Secrets**: the workflow reads `vars.*`, so values saved as secrets are ignored. Never add `VITE_APPCHECK_DEBUG_TOKEN` or `VITE_USE_EMULATOR`.
 
 ## 3. Turn on Pages
 
@@ -76,7 +81,10 @@ The workflow deploys an artifact, so no `CNAME` file is needed in the repo.
 git push -u origin master
 ```
 
-Watch the Deploy run under the repo's Actions tab. It fails early with a clear message if a required variable is missing.
+- If git asks for a password, GitHub won't accept your account password. Sign in through the browser window if one opens, or paste a personal access token (github.com → Settings → Developer settings → Personal access tokens) with access to this repo's contents and workflows.
+- The first push makes `master` the repo's default branch. Leave it that way: the `github-pages` environment only deploys from the default branch.
+
+Watch the **Deploy** run in the repo's **Actions** tab. It fails early with a clear message if a required variable is missing. To retry after fixing a setting, open the failed run and click **Re-run all jobs**, or use **Run workflow** on the Deploy workflow.
 
 ## 8. First-run check in production
 
