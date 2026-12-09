@@ -42,8 +42,13 @@ function calculateOrder(order: Order) {
   }
 }
 
+/** Keyed by order ID, so receiving state and errors never carry over to another order. */
 export default function OrderView() {
   const { id } = useParams();
+  return <OrderDetail key={id} id={id} />;
+}
+
+function OrderDetail({ id }: { id: string | undefined }) {
   const uid = useUid();
   const { data: order, sharedOwnerName, loading, error } = useOrder(id);
   const { settings } = usePeople();

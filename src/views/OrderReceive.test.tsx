@@ -353,3 +353,23 @@ it('offers no way to undo receiving for an order from before receiving existed',
   expect(screen.queryByRole('button', { name: 'Mark as not received' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Mark received' })).toBeNull();
 });
+
+it('clears the undo error when navigating straight to another order', async () => {
+  const repo = await seeded(
+    order({ status: 'received', receivedOn: '2026-12-08' }),
+    order({ id: 'order-2', title: 'Other order', status: 'received', receivedOn: '2026-12-08' }),
+  );
+  await repo.commit([
+    { kind: 'update', path: bagPath('demo', 'bag-order-1'), fields: { consumedG: 15 } },
+  ]);
+  renderAt(repo, '/orders/order-1');
+  fireEvent.click(await screen.findByRole('button', { name: 'Mark as not received' }));
+  expect((await screen.findByRole('alert')).textContent).toMatch(/already been used/);
+
+  await act(async () => {
+    window.location.hash = '#/orders/order-2';
+  });
+  expect(await screen.findByRole('heading', { name: 'Other order' })).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Mark as not received' })).toBeTruthy();
+});
