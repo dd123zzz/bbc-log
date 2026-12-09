@@ -17,9 +17,14 @@ interface BagFields {
 
 const blank: BagFields = { roastDate: '', peak: '', past: '' };
 
-/** A blank field is not sent. Anything else is a number the builder checks. */
-const days = (value: string): number | undefined =>
-  value.trim() === '' ? undefined : Number(value);
+/**
+ * A number sets the field. A blank one removes a value the bag already had (`null`) and otherwise
+ * stays untouched (`undefined`).
+ */
+const days = (value: string, current: number | undefined): number | null | undefined => {
+  if (value.trim() !== '') return Number(value);
+  return current === undefined ? undefined : null;
+};
 
 export function ReceiveOrderSheet({
   order,
@@ -70,8 +75,11 @@ export function ReceiveOrderSheet({
         const { roastDate, peak, past } = fields[bag.id] ?? blank;
         const detail: ReceiveBagInput = {};
         if (roastDate) detail.roastDate = roastDate;
-        if (days(peak) !== undefined) detail.peakFromDays = days(peak);
-        if (days(past) !== undefined) detail.pastPeakFromDays = days(past);
+        else if (bag.roastDate) detail.roastDate = null;
+        const peakChange = days(peak, bag.peakFromDays);
+        if (peakChange !== undefined) detail.peakFromDays = peakChange;
+        const pastChange = days(past, bag.pastPeakFromDays);
+        if (pastChange !== undefined) detail.pastPeakFromDays = pastChange;
         if (Object.keys(detail).length > 0) details[bag.id] = detail;
       }
       ops = receiveOrderOps(uid, order, bags, { receivedOn, bags: details }, { access });

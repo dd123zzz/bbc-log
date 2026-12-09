@@ -307,3 +307,40 @@ it('does not crash when a bag arrives while the receive sheet is open', async ()
   fireEvent.change(roast, { target: { value: '2026-12-30' } });
   expect((roast as HTMLInputElement).value).toBe('2026-12-30');
 });
+
+it('removes a prefilled roast date and peak field that were cleared, and leaves blanks alone', async () => {
+  const repo = await seeded(order());
+  await repo.commit([
+    {
+      kind: 'update',
+      path: bagPath('demo', 'bag-order-1'),
+      fields: { roastDate: '2026-12-01', peakFromDays: 5 },
+    },
+  ]);
+  const commit = vi.spyOn(repo, 'commit');
+  renderAt(repo, '/orders/order-1');
+  fireEvent.click(await screen.findByRole('button', { name: 'Mark received' }));
+  const sheet = screen.getByRole('dialog', { name: 'Mark received' });
+  const name = 'Test Roaster Coffee X';
+  expect(
+    (within(sheet).getByLabelText('Peak starts on day for ' + name) as HTMLInputElement).value,
+  ).toBe('5');
+  fireEvent.change(within(sheet).getByLabelText('Roast date for ' + name), {
+    target: { value: '' },
+  });
+  fireEvent.change(within(sheet).getByLabelText('Peak starts on day for ' + name), {
+    target: { value: '' },
+  });
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Save received' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  const bagOp = commit.mock.calls[0][0][1];
+  expect(bagOp).toMatchObject({
+    kind: 'update',
+    fields: { roastDate: null, peakFromDays: { __op: 'deleteField' } },
+  });
+  // The past-peak field was never set and never touched, so it isn't sent.
+  expect(bagOp).not.toHaveProperty('fields.pastPeakFromDays');
+  const [saved] = Object.values(await bagsOf(repo));
+  expect(saved.roastDate).toBeNull();
+  expect(saved.peakFromDays).toBeUndefined();
+});
