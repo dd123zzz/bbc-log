@@ -4,7 +4,7 @@ import { isDateKey, monthKeyOf } from '../dates/index.ts';
 import { isReceived } from '../orders/status.ts';
 import { deleteField } from './ops.ts';
 import { bagPath } from './paths.ts';
-import { checkPeakWindow, UsageError } from './usage.ts';
+import { checkPeakWindow, isUsed, UsageError } from './usage.ts';
 
 export class ReceiveError extends UsageError {
   constructor(message: string) {
@@ -113,7 +113,7 @@ export function unreceiveOrderOps(
 ): WriteOp[] {
   if (!isReceived(order)) throw new ReceiveError('This order is not received');
   const mine = orderBags(order, bags);
-  if (mine.some((bag) => bag.consumedG > 0 || Object.keys(bag.portions).length > 0)) {
+  if (mine.some(isUsed)) {
     throw new ReceiveError('A bag from this order has already been used or frozen');
   }
   const purchased = monthKeyOf(order.date);

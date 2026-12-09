@@ -22,6 +22,15 @@ export class UsageError extends Error {
 
 export const MAX_MONTH_ENTRIES = 2000;
 
+/** True once a bag has any usage: consumed or corrected grams, portions, or a remembered dose. */
+export function isUsed(bag: Bag): boolean {
+  return bag.consumedG !== 0 || Object.keys(bag.portions).length > 0 || bag.lastDoseG !== undefined;
+}
+
+function assertOnHand(bag: Bag): void {
+  if (bag.inTransit === true) throw new UsageError('This bag is still on the way');
+}
+
 const r1 = (x: number): number => Math.round(x * 10) / 10;
 
 function check(g: number, what: string): number {
@@ -71,6 +80,7 @@ export function logBrew(
   bag: Bag,
   input: { grams: Grams; portionId?: string; note?: string },
 ): WriteOp[] {
+  assertOnHand(bag);
   const g = check(input.grams, 'grams');
   if (g <= 0) throw new UsageError('grams must be greater than 0');
   if (input.portionId === undefined) {
@@ -91,6 +101,7 @@ export function correctWeight(
   bag: Bag,
   input: { measuredG: Grams; portionId?: string; note?: string },
 ): WriteOp[] {
+  assertOnHand(bag);
   const m = check(input.measuredG, 'measuredG');
   let original: number;
   let remaining: number;
@@ -115,6 +126,7 @@ export function correctWeight(
 }
 
 export function freeze(ctx: UsageCtx, bag: Bag, input: { portions: Grams[] }): WriteOp[] {
+  assertOnHand(bag);
   if (input.portions.length === 0) throw new UsageError('Add at least one portion');
   const grams = input.portions.map((g) => check(g, 'portion'));
   if (grams.some((g) => g <= 0)) throw new UsageError('Each portion must be greater than 0');

@@ -144,6 +144,16 @@ describe('freeze', () => {
   });
 });
 
+describe('in-transit bags', () => {
+  const inTransit = bag({ inTransit: true });
+  it('refuses to brew, correct, or freeze a bag that is still on the way', () => {
+    expect(() => logBrew(mkCtx(), inTransit, { grams: 15 })).toThrow(UsageError);
+    expect(() => correctWeight(mkCtx(), inTransit, { measuredG: 700 })).toThrow(UsageError);
+    expect(() => freeze(mkCtx(), inTransit, { portions: [50] })).toThrow(UsageError);
+    expect(() => logBrew(mkCtx(), bag(), { grams: 15 })).not.toThrow();
+  });
+});
+
 describe('deleteEntry', () => {
   const at = '2026-12-04T10:00:00.000Z';
   it('reverses a shelf brew', () => {

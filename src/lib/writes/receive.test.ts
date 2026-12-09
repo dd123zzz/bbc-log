@@ -3,7 +3,7 @@ import type { Bag, Order } from '../../types.ts';
 import { equalAlloc, saveOrderOps } from '../splits/index.ts';
 import { applyOps } from './apply.ts';
 import { receiveOrderOps, unreceiveOrderOps, ReceiveError } from './receive.ts';
-import { UsageError, logBrew } from './usage.ts';
+import { UsageError, correctWeight, logBrew } from './usage.ts';
 
 const nowIso = '2027-01-03T12:00:00Z';
 const x = {
@@ -181,6 +181,29 @@ describe('unreceiveOrderOps', () => {
       nowIso,
     );
     const bags = [brewed.get(xPath), brewed.get(yPath)] as unknown as Bag[];
+    expect(() => unreceiveOrderOps('u', order, bags)).toThrow(ReceiveError);
+  });
+
+  it('is rejected when a brew was corrected back to full (consumedG 0, lastDoseG set)', () => {
+    const { store, order } = received();
+    const ctx = { uid: 'u', today: '2027-01-04', nowIso, newId: () => 'e' };
+    const x = store.get(xPath) as unknown as Bag;
+    const brewed = applyOps(store, logBrew(ctx, x, { grams: 15 }), nowIso);
+    const corrected = applyOps(
+      brewed,
+      correctWeight(ctx, brewed.get(xPath) as unknown as Bag, { measuredG: 25 }),
+      nowIso,
+    );
+    const after = corrected.get(xPath) as unknown as Bag;
+    expect(after.consumedG).toBe(0);
+    expect(after.lastDoseG).toBe(15);
+    const bags = [after, corrected.get(yPath)] as unknown as Bag[];
+    expect(() => unreceiveOrderOps('u', order, bags)).toThrow(ReceiveError);
+  });
+
+  it('is rejected when a bag has a negative correction', () => {
+    const { order, bags } = received();
+    bags[0] = { ...bags[0], consumedG: -2 };
     expect(() => unreceiveOrderOps('u', order, bags)).toThrow(ReceiveError);
   });
 
