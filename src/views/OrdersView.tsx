@@ -81,12 +81,12 @@ export default function OrdersView() {
                   title={order.title}
                   to={to}
                   detail={
-                    orderSeller(order) +
-                    ' · ' +
-                    order.date +
-                    ' · ' +
-                    itemCount +
-                    (itemCount === 1 ? ' item' : ' items')
+                    <>
+                      {orderSeller(order)} · <span className="nowrap">{order.date}</span> ·{' '}
+                      <span className="nowrap">
+                        {itemCount + (itemCount === 1 ? ' item' : ' items')}
+                      </span>
+                    </>
                   }
                   trailing={
                     <span className="order-row-balances">
@@ -122,7 +122,11 @@ export default function OrdersView() {
                 <ListRow
                   key={order.id}
                   title={order.title}
-                  detail={orderSeller(order) + ' · ' + order.date}
+                  detail={
+                    <>
+                      {orderSeller(order)} · <span className="nowrap">{order.date}</span>
+                    </>
+                  }
                   trailing={<OrderStatusLabel order={order} />}
                   to={'/orders/' + order.id}
                 />

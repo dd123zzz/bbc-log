@@ -93,6 +93,9 @@ it('lists Ordered and Received labels with "Seller · date · N items"', async (
   expect(within(newer).getByText('Ordered')).toBeTruthy();
   // Orders saved before sellers fall back to their title, and before status count as received.
   expect(older.textContent).toContain('Old order · 2026-11-01 · 1 item');
+  // The date and item count each stay on one line, so "1 item" can't wrap mid-phrase.
+  const nowrap = [...newer.querySelectorAll('.nowrap')].map((node) => node.textContent);
+  expect(nowrap).toEqual(['2026-12-04', '1 item']);
   expect(within(older).getByText('Received')).toBeTruthy();
 });
 
