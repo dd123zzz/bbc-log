@@ -7,6 +7,12 @@ import { editBag } from '../../lib/writes/usage.ts';
 import type { Bag } from '../../types.ts';
 import { ErrorText, Field } from './fields.tsx';
 
+/** A number sets the field, a cleared field removes it (`null`), and an untouched blank leaves it alone. */
+function peakChange(value: string, current: number | undefined): number | null | undefined {
+  if (value.trim() !== '') return Number(value);
+  return current === undefined ? undefined : null;
+}
+
 export function EditBagSheet({
   bag,
   onClose,
@@ -21,6 +27,10 @@ export function EditBagSheet({
   const repo = useRepo();
   const [roastDate, setRoastDate] = useState(bag.roastDate ?? '');
   const [note, setNote] = useState(bag.note);
+  const [peak, setPeak] = useState(bag.peakFromDays === undefined ? '' : String(bag.peakFromDays));
+  const [past, setPast] = useState(
+    bag.pastPeakFromDays === undefined ? '' : String(bag.pastPeakFromDays),
+  );
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const roastRef = useRef<HTMLInputElement>(null);
@@ -36,7 +46,14 @@ export function EditBagSheet({
     setError(null);
     setPending(true);
     try {
-      await repo.commit(editBag(makeUsageCtx(uid), bag, { roastDate: roastDate || null, note }));
+      await repo.commit(
+        editBag(makeUsageCtx(uid), bag, {
+          roastDate: roastDate || null,
+          note,
+          peakFromDays: peakChange(peak, bag.peakFromDays),
+          pastPeakFromDays: peakChange(past, bag.pastPeakFromDays),
+        }),
+      );
       onClose();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not edit bag');
@@ -62,6 +79,40 @@ export function EditBagSheet({
               className="field__input"
               value={roastDate}
               onChange={(event) => setRoastDate(event.target.value)}
+            />
+          )}
+        </Field>
+        <Field label="Peak starts on day">
+          {(id) => (
+            <input
+              id={id}
+              type="number"
+              inputMode="numeric"
+              min="0"
+              step="1"
+              className="field__input tabular"
+              value={peak}
+              onChange={(event) => {
+                setError(null);
+                setPeak(event.target.value);
+              }}
+            />
+          )}
+        </Field>
+        <Field label="Past peak starts on day">
+          {(id) => (
+            <input
+              id={id}
+              type="number"
+              inputMode="numeric"
+              min="0"
+              step="1"
+              className="field__input tabular"
+              value={past}
+              onChange={(event) => {
+                setError(null);
+                setPast(event.target.value);
+              }}
             />
           )}
         </Field>
