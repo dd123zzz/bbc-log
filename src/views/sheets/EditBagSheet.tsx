@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Button, Sheet } from '../../components/index.ts';
 import { useRepo } from '../../data/RepoProvider.tsx';
 import { useUid } from '../../hooks/useBags.ts';
@@ -7,13 +7,28 @@ import { editBag } from '../../lib/writes/usage.ts';
 import type { Bag } from '../../types.ts';
 import { ErrorText, Field } from './fields.tsx';
 
-export function EditBagSheet({ bag, onClose }: { bag: Bag; onClose: () => void }) {
+export function EditBagSheet({
+  bag,
+  onClose,
+  focus,
+}: {
+  bag: Bag;
+  onClose: () => void;
+  /** Field to focus when the sheet opens (otherwise the sheet itself takes focus). */
+  focus?: 'roastDate';
+}) {
   const uid = useUid();
   const repo = useRepo();
   const [roastDate, setRoastDate] = useState(bag.roastDate ?? '');
   const [note, setNote] = useState(bag.note);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const roastRef = useRef<HTMLInputElement>(null);
+
+  // Runs after Sheet's own mount effect, so this focus wins over the dialog container.
+  useEffect(() => {
+    if (focus === 'roastDate') roastRef.current?.focus();
+  }, [focus]);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -42,6 +57,7 @@ export function EditBagSheet({ bag, onClose }: { bag: Bag; onClose: () => void }
           {(id) => (
             <input
               id={id}
+              ref={roastRef}
               type="date"
               className="field__input"
               value={roastDate}

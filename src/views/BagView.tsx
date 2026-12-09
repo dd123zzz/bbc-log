@@ -13,7 +13,7 @@ import {
 import { useBags, useLogs } from '../hooks/useBags.ts';
 import { useOrder } from '../hooks/useOrders.ts';
 import { useUsage } from '../hooks/useUsage.ts';
-import { formatCents, formatGrams, formatPerGram } from '../lib/format/index.ts';
+import { formatCents, formatGrams, formatPerGram, formatRoastDate } from '../lib/format/index.ts';
 import {
   activePortions,
   costPerGramCents,
@@ -47,7 +47,9 @@ export default function BagView() {
   const { today, apply } = useUsage({ append: false });
   const bag = bags.find((b) => b.id === id);
   const { data: order } = useOrder(bag?.orderRef?.orderId);
-  const [sheet, setSheet] = useState<'brew' | 'correct' | 'freeze' | 'edit' | null>(null);
+  const [sheet, setSheet] = useState<'brew' | 'correct' | 'freeze' | 'edit' | 'roastDate' | null>(
+    null,
+  );
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ entry: LogEntry; month: string } | null>(null);
   const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(new Set());
@@ -138,13 +140,23 @@ export default function BagView() {
             <div>
               <dt>Roasted</dt>
               <dd>
-                <time dateTime={bag.roastDate}>{bag.roastDate}</time>
+                <time dateTime={bag.roastDate}>{formatRoastDate(bag.roastDate, today)}</time>
               </dd>
             </div>
           )}
         </dl>
         {bag.note && <p className="bag-summary__note">{bag.note}</p>}
-        <RoastAgeChip days={roastAgeDays(bag, today)} />
+        <div className="roast-row">
+          <RoastAgeChip days={roastAgeDays(bag, today)} />
+          {bag.roastDate === null && (
+            <>
+              <span className="roast-row__date">Roast date: not set</span>
+              <Button variant="secondary" onClick={() => setSheet('roastDate')}>
+                Add roast date
+              </Button>
+            </>
+          )}
+        </div>
         <div className="actions">
           <Button onClick={() => setSheet('brew')}>Log brew</Button>
           <Button variant="secondary" onClick={() => setSheet('correct')}>
@@ -228,7 +240,13 @@ export default function BagView() {
         </Sheet>
       )}
 
-      {sheet === 'edit' && <EditBagSheet bag={bag} onClose={() => setSheet(null)} />}
+      {(sheet === 'edit' || sheet === 'roastDate') && (
+        <EditBagSheet
+          bag={bag}
+          focus={sheet === 'roastDate' ? 'roastDate' : undefined}
+          onClose={() => setSheet(null)}
+        />
+      )}
       {sheet === 'brew' && (
         <LogBrewSheet
           bags={[bag]}

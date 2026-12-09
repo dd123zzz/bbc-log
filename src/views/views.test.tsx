@@ -250,7 +250,7 @@ it('edits an order bag in one update and links to the current order title', asyn
       fields: { roastDate: '2026-11-30', note: 'Use for espresso' },
     },
   ]);
-  expect(screen.getByText('2026-11-30')).toBeTruthy();
+  expect(screen.getByText(/^Nov 30/)).toBeTruthy();
   expect(screen.getByText('Use for espresso')).toBeTruthy();
   expect(await repo.getCollection('users/demo/logs')).toEqual({});
 });
