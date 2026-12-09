@@ -22,6 +22,9 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+// Chips come from each bag's own peak window; this is the old fixed one (peak 8, past peak 46).
+const WINDOW = { peakFromDays: 8, pastPeakFromDays: 46 };
+
 const bag = (id: string, o: Partial<Bag> = {}): Bag => ({
   id,
   roaster: 'Datura',
@@ -68,10 +71,18 @@ function renderAt(repo: Repo, path: string) {
 
 describe('Shelf row roast age', () => {
   it('shows the band and plain days off roast for a dated bag', async () => {
-    renderAt(await seeded(bag('Dated')), '/shelf');
+    renderAt(await seeded(bag('Dated', WINDOW)), '/shelf');
     const list = await screen.findByRole('list', { name: 'Active bags' });
     expect(within(list).getByText('Peak · 44 days off roast')).toBeTruthy();
     expect(within(list).queryByText('No roast date')).toBeNull();
+  });
+
+  it('shows only the days, with no dot, for a bag with no peak window', async () => {
+    renderAt(await seeded(bag('Plain')), '/shelf');
+    const list = await screen.findByRole('list', { name: 'Active bags' });
+    const label = within(list).getByText('44 days off roast');
+    expect(label.previousElementSibling).toBeNull();
+    expect(list.querySelector('.age-chip__dot')).toBeNull();
   });
 
   it('shows muted "No roast date" text (not a nested control) for an undated bag', async () => {
@@ -87,7 +98,10 @@ describe('Shelf row roast age', () => {
 describe('Freezer chip wording', () => {
   it('reports the age at freezing, not days off roast', async () => {
     const repo = await seeded(
-      bag('Alpha', { portions: { p1: { grams: 50, consumedG: 0, frozenOn: '2026-11-07' } } }),
+      bag('Alpha', {
+        ...WINDOW,
+        portions: { p1: { grams: 50, consumedG: 0, frozenOn: '2026-11-07' } },
+      }),
     );
     renderAt(repo, '/freezer');
     expect(await screen.findByText('Peak · frozen at 12 days')).toBeTruthy();
@@ -97,7 +111,7 @@ describe('Freezer chip wording', () => {
 
 describe('Bag screen roast date', () => {
   it('formats the roast date in a <time> element and shows the chip', async () => {
-    renderAt(await seeded(bag('Alpha')), '/bag/Alpha');
+    renderAt(await seeded(bag('Alpha', WINDOW)), '/bag/Alpha');
     const time = await screen.findByText('Oct 26');
     expect(time.tagName).toBe('TIME');
     expect(time.getAttribute('datetime')).toBe('2026-10-26');
@@ -132,7 +146,7 @@ describe('Bag screen roast date', () => {
       },
     ]);
     expect((await screen.findByText('Oct 26')).tagName).toBe('TIME');
-    expect(screen.getByText('Peak · 44 days off roast')).toBeTruthy();
+    expect(screen.getByText('44 days off roast')).toBeTruthy();
     expect(screen.queryByText('Roast date: not set')).toBeNull();
   });
 
@@ -192,7 +206,7 @@ describe('Row wording', () => {
   });
 
   it('lowercases the phrase inside the chip', async () => {
-    renderAt(await seeded(bag('Fresh', { roastDate: '2026-12-09' })), '/shelf');
+    renderAt(await seeded(bag('Fresh', { ...WINDOW, roastDate: '2026-12-09' })), '/shelf');
     expect(await screen.findByText('Resting · roasted today')).toBeTruthy();
   });
 });

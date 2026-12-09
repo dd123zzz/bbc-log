@@ -19,7 +19,7 @@ export function BagRow({ bag, today }: { bag: Bag; today: DateKey }) {
             {bag.roastDate === null ? (
               <span className="bag-row__muted">No roast date</span>
             ) : (
-              <RoastAgeChip days={roastAgeDays(bag, today)} />
+              <RoastAgeChip days={roastAgeDays(bag, today)} peakWindow={bag} />
             )}
             <span className="bag-row__price tabular">
               {bag.orderRef && (

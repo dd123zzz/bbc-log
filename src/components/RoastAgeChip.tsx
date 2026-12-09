@@ -1,4 +1,4 @@
-import { ageBand, ageChipLabel, LEGACY_PEAK_WINDOW, type PeakWindow } from '../lib/shelf/index.ts';
+import { ageBand, ageChipLabel, type PeakWindow } from '../lib/shelf/index.ts';
 import './RoastAgeChip.css';
 
 /**
@@ -8,11 +8,11 @@ import './RoastAgeChip.css';
 export function RoastAgeChip({
   days,
   variant = 'roast',
-  peakWindow = LEGACY_PEAK_WINDOW,
+  peakWindow = {},
 }: {
   days: number | null;
   variant?: 'roast' | 'frozen';
-  /** The bag's own peak window. Defaults to the old fixed window until call sites pass it. */
+  /** The bag's own peak window (pass the bag). Without one, only the age shows, with no dot. */
   peakWindow?: PeakWindow;
 }) {
   if (days === null) return null;

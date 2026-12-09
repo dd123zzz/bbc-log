@@ -174,11 +174,7 @@ export default function StatsView() {
             <p className="dashboard-balance-note">Some balances couldn&apos;t be included.</p>
           )}
           <ListGroup>
-            <ListRow
-              title="View balances"
-              to="/balances"
-              trailing={<span aria-hidden="true">›</span>}
-            />
+            <ListRow title="View balances" to="/balances" />
           </ListGroup>
         </Card>
       )}
@@ -201,7 +197,13 @@ export default function StatsView() {
                     to={'/bag/' + bag.id}
                     title={bagLabel(bag)}
                     detail={frozen ? 'Frozen' : 'On shelf'}
-                    trailing={<RoastAgeChip days={ageDays} variant={frozen ? 'frozen' : 'roast'} />}
+                    trailing={
+                      <RoastAgeChip
+                        days={ageDays}
+                        variant={frozen ? 'frozen' : 'roast'}
+                        peakWindow={bag}
+                      />
+                    }
                   />
                 ))}
               </ListGroup>
