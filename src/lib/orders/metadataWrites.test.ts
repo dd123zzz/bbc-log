@@ -94,6 +94,13 @@ describe('bag metadata writes', () => {
     expect(() => editBag(ctx, windowed, { pastPeakFromDays: null })).not.toThrow();
   });
 
+  it('writes -0 peak days as 0, since Firestore would store -0 as a double', () => {
+    const [op] = editBag(ctx, bag, { peakFromDays: -0, pastPeakFromDays: 7 });
+    const fields = (op as { fields: Record<string, number> }).fields;
+    expect(Object.is(fields.peakFromDays, 0)).toBe(true);
+    expect(() => editBag(ctx, bag, { peakFromDays: -0, pastPeakFromDays: -0 })).toThrow(UsageError);
+  });
+
   it.each([2.5, -1, Number.NaN])('rejects bad peak days %s', (days) => {
     expect(() => editBag(ctx, bag, { peakFromDays: days })).toThrow(UsageError);
     expect(() => editBag(ctx, bag, { pastPeakFromDays: days })).toThrow(UsageError);

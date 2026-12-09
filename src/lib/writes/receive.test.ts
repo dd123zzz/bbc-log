@@ -107,6 +107,17 @@ describe('receiveOrderOps', () => {
     expect(after.get(yPath)).not.toHaveProperty('pastPeakFromDays');
   });
 
+  it('writes -0 peak days as 0', () => {
+    const { store, bags } = ordered();
+    const ops = receiveOrderOps('u', order1, bags, {
+      receivedOn: '2027-01-03',
+      bags: { 'bag-X': { peakFromDays: -0, pastPeakFromDays: 9 } },
+    });
+    const fields = (ops[1] as { fields: Record<string, number> }).fields;
+    expect(Object.is(fields.peakFromDays, 0)).toBe(true);
+    expect(Object.is(applyOps(store, ops, nowIso).get(xPath)?.peakFromDays, 0)).toBe(true);
+  });
+
   it('rejects an already received order, with no ops', () => {
     const { bags } = ordered();
     for (const status of ['received', undefined] as const) {

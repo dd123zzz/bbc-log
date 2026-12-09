@@ -4,7 +4,7 @@ import { isDateKey, monthKeyOf } from '../dates/index.ts';
 import { isReceived } from '../orders/status.ts';
 import { deleteField } from './ops.ts';
 import { bagPath } from './paths.ts';
-import { checkPeakWindow, isUsed, UsageError } from './usage.ts';
+import { checkPeakWindow, isUsed, peakDays, UsageError } from './usage.ts';
 
 export class ReceiveError extends UsageError {
   constructor(message: string) {
@@ -76,18 +76,14 @@ export function receiveOrderOps(
       }
       fields.roastDate = detail.roastDate;
     }
-    const peak =
-      detail.peakFromDays === undefined ? (bag.peakFromDays ?? null) : detail.peakFromDays;
-    const past =
-      detail.pastPeakFromDays === undefined
-        ? (bag.pastPeakFromDays ?? null)
-        : detail.pastPeakFromDays;
-    checkPeakWindow(peak, past);
-    if (detail.peakFromDays !== undefined)
-      fields.peakFromDays = detail.peakFromDays ?? deleteField();
-    if (detail.pastPeakFromDays !== undefined) {
-      fields.pastPeakFromDays = detail.pastPeakFromDays ?? deleteField();
-    }
+    const peakInput = peakDays(detail.peakFromDays);
+    const pastInput = peakDays(detail.pastPeakFromDays);
+    checkPeakWindow(
+      peakInput === undefined ? (bag.peakFromDays ?? null) : peakInput,
+      pastInput === undefined ? (bag.pastPeakFromDays ?? null) : pastInput,
+    );
+    if (peakInput !== undefined) fields.peakFromDays = peakInput ?? deleteField();
+    if (pastInput !== undefined) fields.pastPeakFromDays = pastInput ?? deleteField();
     return { kind: 'update', path: bagPath(uid, bag.id), fields };
   });
   return [

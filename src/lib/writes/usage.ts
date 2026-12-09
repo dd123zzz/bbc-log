@@ -27,6 +27,11 @@ export function isUsed(bag: Bag): boolean {
   return bag.consumedG !== 0 || Object.keys(bag.portions).length > 0 || bag.lastDoseG !== undefined;
 }
 
+/** Turns `-0` into `0`. Firestore stores -0 as a double, which the rules' `is int` rejects. */
+export function peakDays<T extends number | null | undefined>(value: T): T {
+  return (value === 0 ? 0 : value) as T;
+}
+
 function assertOnHand(bag: Bag): void {
   if (bag.inTransit === true) throw new UsageError('This bag is still on the way');
 }
@@ -242,11 +247,13 @@ export function editBag(
   }
   if (note !== undefined) fields.note = note;
   // Validate the resulting pair, so changing one field can't leave the bag out of order.
-  const nextPeak = peakFromDays === undefined ? (bag.peakFromDays ?? null) : peakFromDays;
-  const nextPast =
-    pastPeakFromDays === undefined ? (bag.pastPeakFromDays ?? null) : pastPeakFromDays;
-  checkPeakWindow(nextPeak, nextPast);
-  if (peakFromDays !== undefined) fields.peakFromDays = peakFromDays ?? deleteField();
-  if (pastPeakFromDays !== undefined) fields.pastPeakFromDays = pastPeakFromDays ?? deleteField();
+  const peak = peakDays(peakFromDays);
+  const past = peakDays(pastPeakFromDays);
+  checkPeakWindow(
+    peak === undefined ? (bag.peakFromDays ?? null) : peak,
+    past === undefined ? (bag.pastPeakFromDays ?? null) : past,
+  );
+  if (peak !== undefined) fields.peakFromDays = peak ?? deleteField();
+  if (past !== undefined) fields.pastPeakFromDays = past ?? deleteField();
   return [{ kind: 'update', path: bagPath(ctx.uid, bag.id), fields }];
 }
