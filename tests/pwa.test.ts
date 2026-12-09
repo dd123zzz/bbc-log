@@ -41,6 +41,27 @@ it('builds a Firebase-free demo app shell for the worker to precache', async () 
   }
 });
 
+it('builds with root-relative asset paths when BASE_PATH is "/"', async () => {
+  vi.stubEnv('VITE_DEMO', 'true');
+  vi.stubEnv('BASE_PATH', '/');
+  try {
+    const result = await build({
+      envFile: false,
+      logLevel: 'error',
+      build: { write: false },
+    });
+    if (!('output' in result)) throw new Error('Expected one app bundle.');
+    const html = result.output.find((file) => file.fileName === 'index.html');
+    if (html?.type !== 'asset') throw new Error('Missing index.html.');
+    const source = String(html.source);
+    expect(source).not.toContain('/bbc-log/');
+    expect(source).toMatch(/(?:src|href)="\/assets\/index-[^"]+\.js"/);
+    expect(source).toContain('href="/manifest.webmanifest"');
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
 it('serves cached shell files when offline requests have different Vary headers', async () => {
   const scope = 'https://example.test/bbc-log/';
   const entry = new URL('assets/index-hash.js', scope).href;

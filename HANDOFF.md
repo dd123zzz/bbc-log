@@ -25,6 +25,7 @@
 - 2026-12-05: The user creates a **new** free-tier Firebase project and supplies the web config for `.env.local`. All console steps are the user's. Firestore commits resolve on local apply; later failures surface through `Repo.onWriteError`.
 - 2026-12-05: Settings gets a Light / Dark / System appearance switch (user decision). Planner drafts aren't persisted; "Continue to order" pre-fills the normal order editor.
 - 2026-12-05: **Bing Bong re-skin prototype is parked** on branch `design/bingbong` (worktree `~/bbc-log-design`, commits 182bda6 and bc5374f; brief in `docs/design/BINGBONG.md` there). It is styling only, all checks pass, and it's opaque with AA contrast. The user will decide after all development is done. If adopted, the user owns or can license the banana logo, so use it. Rebase it after the last feature merge and restyle the screens added since.
+- 2026-12-08: **Deploy to GitHub Pages on a custom subdomain, from a public repo** (user decision; reverses "no deploy job"). DNS is at the user's registrar. Pushing `master` deploys through `.github/workflows/deploy.yml` with `BASE_PATH=/` and Firebase config from repository variables. The user is fine testing in production, and the Firebase check becomes the first-run check in docs/DEPLOY.md. The user does every push and every console step.
 - 2026-12-04: Visual direction is "Solid Glass" (docs/DESIGN.md): Apple's floating capsule shapes, fully opaque.
 
 ## Progress
