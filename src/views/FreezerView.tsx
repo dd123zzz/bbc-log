@@ -54,7 +54,7 @@ export default function FreezerView() {
                 detail={
                   <span className="bag-row__meta">
                     <span className="bag-row__frozen">Frozen {it.portion.frozenOn}</span>
-                    <RoastAgeChip days={portionAgeDays(it.bag, it.portion)} />
+                    <RoastAgeChip days={portionAgeDays(it.bag, it.portion)} variant="frozen" />
                   </span>
                 }
                 trailing={formatGrams(

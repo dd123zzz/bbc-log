@@ -201,7 +201,7 @@ export default function StatsView() {
                     to={'/bag/' + bag.id}
                     title={bagLabel(bag)}
                     detail={frozen ? 'Age at freezing' : 'Shelf age'}
-                    trailing={<RoastAgeChip days={ageDays} />}
+                    trailing={<RoastAgeChip days={ageDays} variant={frozen ? 'frozen' : 'roast'} />}
                   />
                 ))}
               </ListGroup>
