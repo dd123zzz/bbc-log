@@ -6,6 +6,7 @@ import { isDateKey } from '../dates/index.ts';
 import { orderPurchasedMonth, orderSeller } from '../orders/status.ts';
 import { bagPath } from '../writes/paths.ts';
 import { deleteField } from '../writes/ops.ts';
+import { isUsed } from '../writes/usage.ts';
 import { largestRemainder } from './largestRemainder.ts';
 
 export class SplitError extends Error {
@@ -339,11 +340,7 @@ export function saveOrderOps(
     if (previous.distributor !== distributor) fields.distributor = distributor;
     if (previous.purchased !== purchased) fields.purchased = purchased;
     if (bag.inTransit === true && previous.inTransit !== true) {
-      if (
-        previous.consumedG !== 0 ||
-        Object.keys(previous.portions).length > 0 ||
-        previous.lastDoseG !== undefined
-      ) {
+      if (isUsed(previous)) {
         throw new SplitError(name + ' has already been used, so it can’t go back in transit');
       }
       fields.inTransit = true;
@@ -353,7 +350,7 @@ export function saveOrderOps(
     existing.delete(orderRef.itemId);
   }
   for (const bag of existing.values()) {
-    if (bag.consumedG !== 0 || Object.keys(bag.portions).length > 0) {
+    if (isUsed(bag)) {
       throw new SplitError('bag already in use');
     }
     ops.push({ kind: 'delete', path: bagPath(uid, bag.id) });

@@ -400,6 +400,22 @@ describe('saving an existing order', () => {
     expect(applyOps(brewed, ops, nowIso).has(yPath)).toBe(false);
   });
 
+  it('blocks deleting a bag that was brewed then corrected back to full', () => {
+    const { existingBags } = withBrew();
+    const [brewed] = existingBags;
+    // consumedG is back to 0 but the bag remembers its last dose.
+    brewed.consumedG = 0;
+    brewed.lastDoseG = 15;
+    expect(() =>
+      saveOrderOps(
+        'u',
+        { ...order1, alloc: { ...order1.alloc, X: equalAlloc(x, ['B', 'C', 'D']) } },
+        'A',
+        { newBagId, existingBags },
+      ),
+    ).toThrow('bag already in use');
+  });
+
   it('counts frozen portions against capacity and blocks deleting an in-use bag', () => {
     const { existingBags } = withBrew();
     const [brewed] = existingBags;
