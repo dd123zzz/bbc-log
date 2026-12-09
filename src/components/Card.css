@@ -31,6 +31,8 @@
 }
 
 .list-row__main {
+  /* Takes the free space, so trailing content sits right beside the chevron. */
+  flex: 1;
   display: flex;
   flex-direction: column;
   min-width: 0;
