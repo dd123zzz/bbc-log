@@ -15,6 +15,7 @@ export function ListRow({
   detail,
   trailing,
   to,
+  linkState,
   onClick,
   actions,
 }: {
@@ -23,6 +24,8 @@ export function ListRow({
   trailing?: ReactNode;
   /** Makes the row a link. */
   to?: string;
+  /** Router location state passed along with `to` (e.g. where the link was opened from). */
+  linkState?: unknown;
   /** Makes the row a button. */
   onClick?: () => void;
   /** Extra controls beside the row's main action (kept outside it so they are not nested). */
@@ -35,12 +38,17 @@ export function ListRow({
         {detail != null && <span className="list-row__detail">{detail}</span>}
       </div>
       {trailing != null && <span className="list-row__trailing tabular">{trailing}</span>}
+      {(to !== undefined || onClick) && (
+        <span className="list-row__chevron" aria-hidden="true">
+          ›
+        </span>
+      )}
     </>
   );
   return (
     <li className="list-row">
       {to !== undefined ? (
-        <Link to={to} className="list-row__action">
+        <Link to={to} state={linkState} className="list-row__action">
           {body}
         </Link>
       ) : onClick ? (

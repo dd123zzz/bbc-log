@@ -59,6 +59,15 @@
   white-space: nowrap;
 }
 
+.list-row__chevron {
+  /* Decorative cue that the row is tappable. Sits after the trailing content and never shrinks. */
+  flex: none;
+  margin-left: -4px;
+  color: var(--text-2);
+  font-size: 20px;
+  line-height: 1;
+}
+
 .list-row__action {
   flex: 1;
   min-width: 0;
