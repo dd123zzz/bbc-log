@@ -15,6 +15,8 @@ interface BagFields {
   past: string;
 }
 
+const blank: BagFields = { roastDate: '', peak: '', past: '' };
+
 /** A blank field is not sent. Anything else is a number the builder checks. */
 const days = (value: string): number | undefined =>
   value.trim() === '' ? undefined : Number(value);
@@ -54,7 +56,7 @@ export function ReceiveOrderSheet({
 
   function edit(id: string, change: Partial<BagFields>) {
     setError(null);
-    setFields((current) => ({ ...current, [id]: { ...current[id], ...change } }));
+    setFields((current) => ({ ...current, [id]: { ...(current[id] ?? blank), ...change } }));
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -65,7 +67,7 @@ export function ReceiveOrderSheet({
     try {
       const details: Record<string, ReceiveBagInput> = {};
       for (const bag of mine) {
-        const { roastDate, peak, past } = fields[bag.id];
+        const { roastDate, peak, past } = fields[bag.id] ?? blank;
         const detail: ReceiveBagInput = {};
         if (roastDate) detail.roastDate = roastDate;
         if (days(peak) !== undefined) detail.peakFromDays = days(peak);
@@ -114,7 +116,7 @@ export function ReceiveOrderSheet({
         </Field>
         {mine.map((bag) => {
           const name = bagLabel(bag);
-          const value = fields[bag.id];
+          const value = fields[bag.id] ?? blank;
           return (
             <fieldset key={bag.id} className="receive-bag">
               <legend>{name}</legend>

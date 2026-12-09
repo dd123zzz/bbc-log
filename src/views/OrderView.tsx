@@ -47,7 +47,9 @@ export default function OrderView() {
   const uid = useUid();
   const { data: order, sharedOwnerName, loading, error } = useOrder(id);
   const { settings } = usePeople();
-  const { bags } = useBags();
+  const { bags, loading: bagsLoading, error: bagsError } = useBags();
+  // Receiving and undoing build ops from the order's bags, so wait until they have all loaded.
+  const bagsReady = !bagsLoading && !bagsError;
   const repo = useRepo();
   const today = useToday();
   const [receiving, setReceiving] = useState(false);
@@ -124,13 +126,14 @@ export default function OrderView() {
               {isReceived(order) ? (
                 <Button
                   variant="secondary"
-                  disabled={undoing}
+                  disabled={undoing || !bagsReady}
                   onClick={() => void unreceive(order)}
                 >
                   Mark as not received
                 </Button>
               ) : (
                 <Button
+                  disabled={!bagsReady}
                   onClick={() => {
                     setReceiveError(null);
                     setReceiving(true);
@@ -139,7 +142,7 @@ export default function OrderView() {
                   Mark received
                 </Button>
               )}
-              <ErrorText message={receiveError} />
+              <ErrorText message={receiveError ?? bagsError?.message ?? null} />
             </div>
           )}
           {editable && receiving && (

@@ -228,3 +228,82 @@ it('rejects Mark as not received after a brew with a visible message', async () 
   expect(commit).not.toHaveBeenCalled();
   expect(screen.getByText('Received Dec 8')).toBeTruthy();
 });
+
+/** Holds back the first snapshot of the bags collection until `release` is called. */
+function holdBags(repo: Repo) {
+  const real = repo.subscribeCollection.bind(repo);
+  const held: (() => void)[] = [];
+  repo.subscribeCollection = ((path, cb, opts, onError) => {
+    if (!path.endsWith('/bags')) return real(path, cb, opts, onError);
+    let open = false;
+    let latest: Parameters<typeof cb> | null = null;
+    held.push(() => {
+      open = true;
+      if (latest) cb(...latest);
+    });
+    return real(
+      path,
+      (...args) => {
+        latest = args;
+        if (open) cb(...args);
+      },
+      opts,
+      onError,
+    );
+  }) as Repo['subscribeCollection'];
+  return { release: () => act(async () => held.forEach((release) => release())) };
+}
+
+it('disables Mark received until the bags have loaded', async () => {
+  const repo = await seeded(order());
+  const bags = holdBags(repo);
+  const commit = vi.spyOn(repo, 'commit');
+  renderAt(repo, '/orders/order-1');
+  const button = await screen.findByRole<HTMLButtonElement>('button', { name: 'Mark received' });
+  expect(button.disabled).toBe(true);
+  fireEvent.click(button);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await bags.release();
+  await waitFor(() => expect(button.disabled).toBe(false));
+  expect(commit).not.toHaveBeenCalled();
+});
+
+it('disables Mark as not received until the bags have loaded', async () => {
+  const repo = await seeded(order({ status: 'received', receivedOn: '2026-12-08' }));
+  const bags = holdBags(repo);
+  const commit = vi.spyOn(repo, 'commit');
+  renderAt(repo, '/orders/order-1');
+  const button = await screen.findByRole<HTMLButtonElement>('button', {
+    name: 'Mark as not received',
+  });
+  expect(button.disabled).toBe(true);
+  fireEvent.click(button);
+  expect(commit).not.toHaveBeenCalled();
+  await bags.release();
+  await waitFor(() => expect(button.disabled).toBe(false));
+});
+
+it('does not crash when a bag arrives while the receive sheet is open', async () => {
+  const repo = await seeded(order());
+  renderAt(repo, '/orders/order-1');
+  fireEvent.click(await screen.findByRole('button', { name: 'Mark received' }));
+  const sheet = screen.getByRole('dialog', { name: 'Mark received' });
+  const extra: Bag = {
+    ...(Object.values(await bagsOf(repo))[0] as Bag),
+    id: 'bag-late',
+    name: 'Late Coffee',
+    orderRef: { orderId: 'order-1', itemId: 'late' },
+  };
+  await act(async () => {
+    await repo.commit([
+      {
+        kind: 'set',
+        path: bagPath('demo', 'bag-late'),
+        data: extra as unknown as Record<string, unknown>,
+      },
+    ]);
+  });
+  const roast = await within(sheet).findByLabelText('Roast date for Test Roaster Late Coffee');
+  fireEvent.change(roast, { target: { value: '2026-12-30' } });
+  expect((roast as HTMLInputElement).value).toBe('2026-12-30');
+});
