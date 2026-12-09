@@ -81,6 +81,21 @@ describe('Shelf', () => {
     expect(Object.values(logs)[0].entries).toHaveLength(1);
   });
 
+  it('says the coffee is on the way when every bag is in transit', async () => {
+    const repo = await seeded(bag('Coming', { inTransit: true }));
+    renderAt(repo, '/shelf');
+    expect(await screen.findByText('Your coffee is on the way.')).toBeTruthy();
+    expect(screen.queryByText(/No bags yet/)).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Active bags' })).toBeNull();
+  });
+
+  it('does not say it when a bag is on hand', async () => {
+    const repo = await seeded(bag('Here'), bag('Coming', { inTransit: true }));
+    renderAt(repo, '/shelf');
+    await screen.findByText('Datura Here');
+    expect(screen.queryByText('Your coffee is on the way.')).toBeNull();
+  });
+
   it('shows builder errors inline and keeps the sheet open', async () => {
     const repo = await seeded(bag('Alpha'));
     renderAt(repo, '/shelf');
