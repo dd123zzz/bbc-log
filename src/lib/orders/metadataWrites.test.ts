@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, type Bag, type Person } from '../../types.ts';
 import { ensureSelf, savePeopleOps } from '../writes/settings.ts';
+import { deleteField } from '../writes/ops.ts';
 import { editBag, UsageError } from '../writes/usage.ts';
 
 const me: Person = { id: 'A', name: 'Me', initials: 'ME' };
@@ -70,6 +71,32 @@ describe('bag metadata writes', () => {
     expect(editBag(ctx, bag, { roastDate: null })).toEqual([
       { kind: 'update', path: 'users/demo/bags/bag', fields: { roastDate: null } },
     ]);
+  });
+
+  it('sets and removes the peak window, validating the resulting pair', () => {
+    expect(editBag(ctx, bag, { peakFromDays: 5, pastPeakFromDays: 20 })).toEqual([
+      {
+        kind: 'update',
+        path: 'users/demo/bags/bag',
+        fields: { peakFromDays: 5, pastPeakFromDays: 20 },
+      },
+    ]);
+    expect(editBag(ctx, bag, { peakFromDays: null, pastPeakFromDays: null })).toEqual([
+      {
+        kind: 'update',
+        path: 'users/demo/bags/bag',
+        fields: { peakFromDays: deleteField(), pastPeakFromDays: deleteField() },
+      },
+    ]);
+    const windowed = { ...bag, peakFromDays: 5, pastPeakFromDays: 20 };
+    expect(() => editBag(ctx, windowed, { peakFromDays: 20 })).toThrow(UsageError);
+    expect(() => editBag(ctx, windowed, { pastPeakFromDays: 5 })).toThrow(UsageError);
+    expect(() => editBag(ctx, windowed, { pastPeakFromDays: null })).not.toThrow();
+  });
+
+  it.each([2.5, -1, Number.NaN])('rejects bad peak days %s', (days) => {
+    expect(() => editBag(ctx, bag, { peakFromDays: days })).toThrow(UsageError);
+    expect(() => editBag(ctx, bag, { pastPeakFromDays: days })).toThrow(UsageError);
   });
 
   it.each(['11/20/2026', '2026-02-30'])('rejects bad roast date %s', (roastDate) => {

@@ -1,6 +1,6 @@
 import type { WriteOp } from '../../data/repo.ts';
 import type { Bag, DateKey, Grams, LogEntry, MonthKey } from '../../types.ts';
-import { monthKeyOf } from '../dates/index.ts';
+import { isDateKey, monthKeyOf } from '../dates/index.ts';
 import { shelfG } from '../inventory/index.ts';
 import { arrayRemove, arrayUnion, deleteField, increment } from './ops.ts';
 import { bagPath, logPath } from './paths.ts';
@@ -175,22 +175,66 @@ export function deleteEntry(
   ];
 }
 
+/**
+ * Checks the two peak-window fields. `undefined` means "leave alone", `null` means "not set".
+ * Each must be a whole number from 0, and peak must come before past peak when both are set.
+ */
+export function checkPeakWindow(
+  peakFromDays?: number | null,
+  pastPeakFromDays?: number | null,
+): void {
+  const whole = (value: number | null | undefined, label: string): void => {
+    if (value === undefined || value === null) return;
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw new UsageError(`${label} must be a whole number of days, 0 or more`);
+    }
+  };
+  whole(peakFromDays, 'Peak starts on day');
+  whole(pastPeakFromDays, 'Past peak starts on day');
+  if (
+    peakFromDays !== undefined &&
+    peakFromDays !== null &&
+    pastPeakFromDays !== undefined &&
+    pastPeakFromDays !== null &&
+    peakFromDays >= pastPeakFromDays
+  ) {
+    throw new UsageError('Peak must start before past peak');
+  }
+}
+
+/**
+ * `roastDate`, `note`, `peakFromDays`, and `pastPeakFromDays` are each left alone when undefined.
+ * For the two peak fields, `null` removes the field.
+ */
 export function editBag(
   ctx: UsageCtx,
   bag: Bag,
-  { roastDate, note }: { roastDate?: DateKey | null; note?: string },
+  {
+    roastDate,
+    note,
+    peakFromDays,
+    pastPeakFromDays,
+  }: {
+    roastDate?: DateKey | null;
+    note?: string;
+    peakFromDays?: number | null;
+    pastPeakFromDays?: number | null;
+  },
 ): WriteOp[] {
   const fields: Record<string, unknown> = {};
   if (roastDate !== undefined) {
-    if (
-      roastDate !== null &&
-      (!/^\d{4}-\d{2}-\d{2}$/.test(roastDate) ||
-        new Date(roastDate + 'T00:00:00Z').toJSON()?.slice(0, 10) !== roastDate)
-    ) {
+    if (roastDate !== null && !isDateKey(roastDate)) {
       throw new UsageError('Enter a valid roast date in YYYY-MM-DD format');
     }
     fields.roastDate = roastDate;
   }
   if (note !== undefined) fields.note = note;
+  // Validate the resulting pair, so changing one field can't leave the bag out of order.
+  const nextPeak = peakFromDays === undefined ? (bag.peakFromDays ?? null) : peakFromDays;
+  const nextPast =
+    pastPeakFromDays === undefined ? (bag.pastPeakFromDays ?? null) : pastPeakFromDays;
+  checkPeakWindow(nextPeak, nextPast);
+  if (peakFromDays !== undefined) fields.peakFromDays = peakFromDays ?? deleteField();
+  if (pastPeakFromDays !== undefined) fields.pastPeakFromDays = pastPeakFromDays ?? deleteField();
   return [{ kind: 'update', path: bagPath(ctx.uid, bag.id), fields }];
 }
