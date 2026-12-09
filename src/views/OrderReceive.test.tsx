@@ -415,3 +415,22 @@ it('keeps a received bag opened from its order on the Orders tab with Shelf stat
   expect(within(stats).getByText('Shelf')).toBeTruthy();
   expect(screen.queryByText('On the way')).toBeNull();
 });
+
+it('does not clear a prefilled peak field that holds a malformed number', async () => {
+  const repo = await seeded(order());
+  await repo.commit([
+    { kind: 'update', path: bagPath('demo', 'bag-order-1'), fields: { peakFromDays: 5 } },
+  ]);
+  const commit = vi.spyOn(repo, 'commit');
+  renderAt(repo, '/orders/order-1');
+  fireEvent.click(await screen.findByRole('button', { name: 'Mark received' }));
+  const sheet = screen.getByRole('dialog', { name: 'Mark received' });
+  const input = within(sheet).getByLabelText('Peak starts on day for Test Roaster Coffee X');
+  Object.defineProperty(input, 'validity', { value: { badInput: true }, configurable: true });
+  fireEvent.change(input, { target: { value: '' } });
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Save received' }));
+  expect((await within(sheet).findByRole('alert')).textContent).toBe(
+    'Enter a whole number of days',
+  );
+  expect(commit).not.toHaveBeenCalled();
+});

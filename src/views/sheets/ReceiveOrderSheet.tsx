@@ -13,6 +13,9 @@ interface BagFields {
   roastDate: string;
   peak: string;
   past: string;
+  /** A half-typed number ("5e") reads as '' but isn't blank, so it must not clear a saved value. */
+  peakBad?: boolean;
+  pastBad?: boolean;
 }
 
 const blank: BagFields = { roastDate: '', peak: '', past: '' };
@@ -72,7 +75,8 @@ export function ReceiveOrderSheet({
     try {
       const details: Record<string, ReceiveBagInput> = {};
       for (const bag of mine) {
-        const { roastDate, peak, past } = fields[bag.id] ?? blank;
+        const { roastDate, peak, past, peakBad, pastBad } = fields[bag.id] ?? blank;
+        if (peakBad || pastBad) throw new Error('Enter a whole number of days');
         const detail: ReceiveBagInput = {};
         if (roastDate) detail.roastDate = roastDate;
         else if (bag.roastDate) detail.roastDate = null;
@@ -151,7 +155,12 @@ export function ReceiveOrderSheet({
                     aria-label={'Peak starts on day for ' + name}
                     className="field__input tabular"
                     value={value.peak}
-                    onChange={(event) => edit(bag.id, { peak: event.target.value })}
+                    onChange={(event) =>
+                      edit(bag.id, {
+                        peak: event.target.value,
+                        peakBad: event.target.validity.badInput,
+                      })
+                    }
                   />
                 )}
               </Field>
@@ -166,7 +175,12 @@ export function ReceiveOrderSheet({
                     aria-label={'Past peak starts on day for ' + name}
                     className="field__input tabular"
                     value={value.past}
-                    onChange={(event) => edit(bag.id, { past: event.target.value })}
+                    onChange={(event) =>
+                      edit(bag.id, {
+                        past: event.target.value,
+                        pastBad: event.target.validity.badInput,
+                      })
+                    }
                   />
                 )}
               </Field>
