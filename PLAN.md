@@ -247,14 +247,14 @@ Decisions (user, 2026-12-09):
   - The owner gets **Mark received**. It opens a sheet with the received date (default today) and, for each of your bags, its roast date and both peak days, all optional.
   - Saving the sheet is **one batch**: it updates the order, clears `inTransit`, sets `purchased`, and writes whichever bag fields were entered.
   - **Mark as not received** reverses it in one batch, but only while none of the order's bags have any usage.
-- **Bag page:** Edit bag gets both peak fields. A bag still in transit shows "On the way" and has no brew, correct, or freeze actions. The back link names the tab the bag was opened from.
+- **Bag page:** Edit bag gets both peak fields. A bag still in transit shows "On the way" in place of its Shelf and Frozen stats, and has no brew, correct, or freeze actions (the usage builders also reject it). The back link names where the bag was opened from: Shelf, Freezer, or its order. A bag opened from its order highlights Orders.
 - **Age bands:**
   - Before peak starts: Resting.
   - From the day peak starts: Peak.
   - From the day past peak starts: Past peak.
   - With only one field set, only the bands it defines apply. Outside them, the label is just the days.
   - Freezer labels use the bag's window with the age at freezing.
-- **Settings:** People and Import show the chevron like every other tappable row. The manual `›` in the Stats and Orders balance links is removed so it doesn't appear twice.
+- **Settings:** People and Import show the chevron like every other tappable row. The manual `›` on Stats' "View balances" row is removed so it doesn't appear twice. The Orders balance card isn't a list row, so it keeps its own `›`.
 - **Tab bar:** `/bag/:id` highlights Shelf, or Freezer when opened from the Freezer (passed in router location state). `/balances` highlights Orders, and `/import` highlights Settings.
 
 **Build split** (paths don't overlap, and each builder commits only its own):
