@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   Button,
@@ -52,6 +52,8 @@ export default function BagView() {
   );
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ entry: LogEntry; month: string } | null>(null);
+  const roastedRef = useRef<HTMLDivElement>(null);
+  const roastRowRef = useRef<HTMLDivElement>(null);
   const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(new Set());
 
   const history = useMemo(() => {
@@ -61,6 +63,22 @@ export default function BagView() {
     }
     return out.sort((a, b) => b.entry.at.localeCompare(a.entry.at));
   }, [months, id]);
+
+  // When a sheet closes and its opener is gone (the "Add roast date" button unmounts once the date
+  // is saved), focus would fall to <body>. Park it on the roast summary instead.
+  const sheetOpen = sheet !== null;
+  const hadSheet = useRef(false);
+  useEffect(() => {
+    if (sheetOpen) {
+      hadSheet.current = true;
+      return;
+    }
+    if (!hadSheet.current) return;
+    hadSheet.current = false;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    (roastedRef.current ?? roastRowRef.current)?.focus({ preventScroll: true });
+  }, [sheetOpen]);
 
   if (!bag) {
     return (
@@ -137,7 +155,7 @@ export default function BagView() {
             </dd>
           </div>
           {bag.roastDate && (
-            <div>
+            <div ref={roastedRef} tabIndex={-1} className="stats__roasted">
               <dt>Roasted</dt>
               <dd>
                 <time dateTime={bag.roastDate}>{formatRoastDate(bag.roastDate, today)}</time>
@@ -146,7 +164,7 @@ export default function BagView() {
           )}
         </dl>
         {bag.note && <p className="bag-summary__note">{bag.note}</p>}
-        <div className="roast-row">
+        <div ref={roastRowRef} tabIndex={-1} className="roast-row">
           <RoastAgeChip days={roastAgeDays(bag, today)} />
           {bag.roastDate === null && (
             <>

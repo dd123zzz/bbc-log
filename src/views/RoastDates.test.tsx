@@ -143,3 +143,56 @@ describe('Bag screen roast date', () => {
     expect(document.activeElement).toBe(sheet);
   });
 });
+
+describe('Bag screen focus after adding a roast date', () => {
+  it('moves focus to the Roasted summary once the Add button is gone', async () => {
+    renderAt(await seeded(bag('Alpha', { roastDate: null })), '/bag/Alpha');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add roast date' }));
+    const sheet = screen.getByRole('dialog', { name: 'Edit bag' });
+    fireEvent.change(within(sheet).getByLabelText('Roast date'), {
+      target: { value: '2026-10-26' },
+    });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Save bag' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => {
+      const active = document.activeElement as HTMLElement;
+      expect(active).not.toBe(document.body);
+      expect(active.textContent).toMatch(/^RoastedOct 26$/);
+    });
+  });
+
+  it('returns focus to the Add button when the sheet is cancelled', async () => {
+    renderAt(await seeded(bag('Alpha', { roastDate: null })), '/bag/Alpha');
+    const add = await screen.findByRole('button', { name: 'Add roast date' });
+    add.focus(); // jsdom's click does not move focus the way a browser does
+    fireEvent.click(add);
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: 'Edit bag' })).getByRole('button', {
+        name: 'Cancel',
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(add);
+  });
+
+  it('does not steal focus on first render', async () => {
+    renderAt(await seeded(bag('Alpha')), '/bag/Alpha');
+    await screen.findByText('Oct 26');
+    expect(document.activeElement).toBe(document.body);
+  });
+});
+
+describe('Row wording', () => {
+  it('uses non-redundant freezer date and lowercase chip phrase', async () => {
+    const repo = await seeded(
+      bag('Alpha', { portions: { p1: { grams: 50, consumedG: 0, frozenOn: '2026-11-07' } } }),
+    );
+    renderAt(repo, '/freezer');
+    expect(await screen.findByText('Frozen Nov 7')).toBeTruthy();
+  });
+
+  it('lowercases the phrase inside the chip', async () => {
+    renderAt(await seeded(bag('Fresh', { roastDate: '2026-12-09' })), '/shelf');
+    expect(await screen.findByText('Resting · roasted today')).toBeTruthy();
+  });
+});
