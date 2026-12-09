@@ -47,6 +47,24 @@
   gap: 8px;
 }
 
+.bag-row__meta > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.bag-row__muted,
+.bag-row__price {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bag-row__muted {
+  color: var(--text-2);
+  font-size: var(--fs-footnote);
+  line-height: var(--lh-footnote);
+}
+
 .bag-row__frozen {
   color: var(--frozen);
   font-size: var(--fs-footnote);
@@ -73,6 +91,17 @@
   gap: 14px;
   padding: 16px;
   margin-bottom: 12px;
+}
+
+.roast-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.roast-row__date {
+  color: var(--text-2);
 }
 
 .bag-summary .age-chip {

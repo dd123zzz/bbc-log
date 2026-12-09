@@ -8,10 +8,19 @@
   color: var(--text-1);
   font-size: var(--fs-footnote);
   line-height: var(--lh-footnote);
+  max-width: 100%;
+  min-width: 0;
+}
+
+.age-chip__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .age-chip__dot {
+  flex: none;
   width: 8px;
   height: 8px;
   border-radius: 50%;

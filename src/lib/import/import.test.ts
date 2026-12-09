@@ -189,3 +189,104 @@ describe('TSV paste', () => {
     expect(b.bags).toEqual(a.bags);
   });
 });
+
+describe('spreadsheet re-formatted dates', () => {
+  const row = (roast: string): string => `1,R,Name,D,${roast},50,26,24,$27.00,aug,,0.54,`;
+  const roastOf = (roast: string, o = opts) => {
+    const r = importInventoryCsv(csv(row(roast)), o);
+    return { date: r.bags[0]?.roastDate ?? null, warnings: r.warnings };
+  };
+  const cases: Array<[string, string]> = [
+    ['7/7', '2026-07-07'],
+    ['7/15/26', '2026-07-15'],
+    ['7/15/2026', '2026-07-15'],
+    ['2026-07-15', '2026-07-15'],
+    ['15-Jul', '2026-07-15'],
+    ['25-Nov', '2026-11-25'],
+    ['7-Jul', '2026-07-07'],
+    ['Jul-7', '2026-07-07'],
+    ['15 Jul', '2026-07-15'],
+    ['Jul 7', '2026-07-07'],
+    ['JUL 7', '2026-07-07'],
+    ['7-Sept', '2026-09-07'],
+    ['15-Jul-26', '2026-07-15'],
+    ['15-Jul-2026', '2026-07-15'],
+    ['"Jul 15, 2026"', '2026-07-15'],
+    ['  15-Jul  ', '2026-07-15'],
+  ];
+  for (const [input, expected] of cases) {
+    it(`parses "${input}"`, () => {
+      const r = roastOf(input);
+      expect(r.date).toBe(expected);
+      expect(r.warnings.filter((w) => w.field === 'roast')).toEqual([]);
+    });
+  }
+
+  it('still warns on invalid dates in new formats', () => {
+    const r = roastOf('31-Feb');
+    expect(r.date).toBeNull();
+    expect(r.warnings.some((w) => w.field === 'roast')).toBe(true);
+    expect(roastOf('"Feb 30, 2026"').date).toBeNull();
+  });
+
+  const numbers = (days: string): string =>
+    [
+      'Coffee log,,,,,,,,,,,,',
+      ',,,,,,,3.0,$1.00,,,,12/4/26',
+      HEADER,
+      `8,Datura,gv oma 26 washed,re ca phe,15-Jul,50,26,24,$27.00 ,aug,,$0.54 ,${days}`,
+    ].join('\n') + '\n';
+
+  it('imports a Numbers-style sheet with zero warnings', () => {
+    const r = importInventoryCsv(numbers('142'), opts);
+    expect(r.sheetDate).toBe('2026-12-04');
+    expect(r.bags[0].roastDate).toBe('2026-07-15');
+    expect(r.warnings).toEqual([]);
+  });
+
+  it('runs the days-of-roast cross-check on Numbers-style sheets', () => {
+    const r = importInventoryCsv(numbers('100'), opts);
+    expect(r.warnings.map((w) => w.field)).toEqual(['days of roast']);
+  });
+
+  it('detects other date formats for the sheet date', () => {
+    const text = csvDated('1,R,N,D,15-Jul,50,26,24,$27.00,aug,,0.54,').replace(
+      '12/4/2026',
+      '4-Dec-2026',
+    );
+    expect(importInventoryCsv(text, opts).sheetDate).toBe('2026-12-04');
+  });
+});
+
+describe('date parsing hardening', () => {
+  const one = (roast: string, o = opts) =>
+    importInventoryCsv(csv(`1,R,N,D,${roast},50,26,24,$27.00,aug,,0.54,`), o);
+  it('rejects non-month words that share a 3-letter prefix', () => {
+    for (const w of ['Decaf 12', 'Market 5', 'Janitor 3', '7-Marble']) {
+      const r = one(w);
+      expect(r.bags[0].roastDate ?? null).toBeNull();
+      expect(r.warnings.some((x) => x.field === 'roast')).toBe(true);
+    }
+  });
+  it('accepts full month names and trailing dot', () => {
+    expect(one('7 July').bags[0].roastDate).toBe('2026-07-07');
+    expect(one('Sept. 7').bags[0].roastDate).toBe('2026-09-07');
+  });
+  it('warns on explicit years after asOf', () => {
+    const o = { asOf: '2026-12-09' };
+    for (const w of ['7/15/99', '12/31/27']) {
+      const r = one(w, o);
+      expect(r.bags[0].roastDate ?? null).toBeNull();
+      expect(r.warnings.some((x) => x.field === 'roast')).toBe(true);
+    }
+    expect(one('12/9/26', o).bags[0].roastDate).toBe('2026-12-09');
+  });
+  it('sheet date prefers numeric, last cell, ignoring distractors', () => {
+    const text =
+      ['x,,', 'Batch,Mar 5 2025,Decaf 3 26,12/4/26', 'a,b,3/1/2026,12/4/26', HEADER].join('\n') +
+      '\n';
+    expect(importInventoryCsv(text, opts).sheetDate).toBe('2026-12-04');
+    const text2 = ['Batch,Mar 5 2025,Decaf 3 26', HEADER].join('\n') + '\n';
+    expect(importInventoryCsv(text2, opts).sheetDate).toBe('2025-03-05');
+  });
+});

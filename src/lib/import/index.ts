@@ -48,6 +48,14 @@ function monthNumber(text: string): number | null {
   return i >= 0 ? i + 1 : null;
 }
 
+const MONTH_NAME =
+  /^(jan|january|feb|february|mar|march|apr|april|may|jun|june|jul|july|aug|august|sep|sept|september|oct|october|nov|november|dec|december)\.?$/i;
+
+/** Strict: only real month names/abbreviations (for date cells, not the loose `pur. month` column). */
+function strictMonth(text: string): number | null {
+  return MONTH_NAME.test(text) ? monthNumber(text) : null;
+}
+
 const pad = (n: number): string => String(n).padStart(2, '0');
 const dateKey = (y: number, m: number, d: number): string =>
   `${String(y).padStart(4, '0')}-${pad(m)}-${pad(d)}`;
@@ -66,13 +74,31 @@ function parseNum(s: string): number | null {
 
 type RoastSpec = { y: number | null; m: number; d: number };
 
-function parseRoast(cell: string): RoastSpec | null {
+function expandYear(text: string): number {
+  const y = Number(text);
+  return text.length <= 2 ? 2000 + y : y;
+}
+
+function parseRoast(raw: string): RoastSpec | null {
+  const cell = raw.trim();
   let m = /^(\d{1,2})\/(\d{1,2})$/.exec(cell);
   if (m) return { y: null, m: Number(m[1]), d: Number(m[2]) };
-  m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(cell);
-  if (m) return { y: Number(m[3]), m: Number(m[1]), d: Number(m[2]) };
+  m = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/.exec(cell);
+  if (m) return { y: expandYear(m[3]), m: Number(m[1]), d: Number(m[2]) };
   m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(cell);
   if (m) return { y: Number(m[1]), m: Number(m[2]), d: Number(m[3]) };
+  // D-MMM, D MMM, D-MMM-YY(YY), D MMM YYYY
+  m = /^(\d{1,2})[-\s]+([A-Za-z]{3,})\.?(?:[-\s,]+(\d{2}|\d{4}))?$/.exec(cell);
+  if (m) {
+    const mo = strictMonth(m[2]);
+    if (mo !== null) return { y: m[3] ? expandYear(m[3]) : null, m: mo, d: Number(m[1]) };
+  }
+  // MMM-D, MMM D, MMM D, YYYY, MMM-D-YY
+  m = /^([A-Za-z]{3,})\.?[-\s]+(\d{1,2})(?:[-\s,]+(\d{2}|\d{4}))?$/.exec(cell);
+  if (m) {
+    const mo = strictMonth(m[1]);
+    if (mo !== null) return { y: m[3] ? expandYear(m[3]) : null, m: mo, d: Number(m[2]) };
+  }
   return null;
 }
 
@@ -115,15 +141,19 @@ export function importInventoryCsv(text: string, opts: ImportOptions): ImportRes
 
   let sheetDate: DateKey | null = opts.sheetDate ?? null;
   if (sheetDate === null) {
-    outer: for (const r of rows.slice(0, headerIdx)) {
+    // Prefer numeric forms over written-month forms; among equals, the last cell wins.
+    let numeric: DateKey | null = null;
+    let written: DateKey | null = null;
+    for (const r of rows.slice(0, headerIdx)) {
       for (const cell of r) {
-        const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(cell.trim());
-        if (m && validDate(Number(m[3]), Number(m[1]), Number(m[2]))) {
-          sheetDate = dateKey(Number(m[3]), Number(m[1]), Number(m[2]));
-          break outer;
-        }
+        const spec = parseRoast(cell);
+        if (!spec || spec.y === null || !validDate(spec.y, spec.m, spec.d)) continue;
+        const key = dateKey(spec.y, spec.m, spec.d);
+        if (/^\s*(\d{1,2}\/|\d{4}-)/.test(cell)) numeric = key;
+        else written = key;
       }
     }
+    sheetDate = numeric ?? written;
   }
 
   const col: Record<string, number> = {};
@@ -225,7 +255,14 @@ export function importInventoryCsv(text: string, opts: ImportOptions): ImportRes
       ) {
         warn(p.seq, 'roast', `Invalid roast date "${p.roast}"; imported with no roast date`);
       } else if (spec.y !== null) {
-        roastDate = dateKey(spec.y, spec.m, spec.d);
+        const key = dateKey(spec.y, spec.m, spec.d);
+        if (key > opts.asOf) {
+          warn(
+            p.seq,
+            'roast',
+            `Roast date "${p.roast}" is after ${opts.asOf}; imported with no roast date`,
+          );
+        } else roastDate = key;
       } else {
         const target = dateKey(purYear, p.month, 15);
         let best: { key: string; dist: number } | null = null;
