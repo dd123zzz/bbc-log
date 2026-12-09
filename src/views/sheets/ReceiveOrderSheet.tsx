@@ -18,7 +18,12 @@ interface BagFields {
   pastBad?: boolean;
 }
 
-const blank: BagFields = { roastDate: '', peak: '', past: '' };
+/** A bag's own values, which fill its fields until they are edited. */
+const prefilled = (bag: Bag): BagFields => ({
+  roastDate: bag.roastDate ?? '',
+  peak: bag.peakFromDays === undefined ? '' : String(bag.peakFromDays),
+  past: bag.pastPeakFromDays === undefined ? '' : String(bag.pastPeakFromDays),
+});
 
 /**
  * A number sets the field. A blank one removes a value the bag already had (`null`) and otherwise
@@ -47,24 +52,19 @@ export function ReceiveOrderSheet({
   const mine = bags.filter((bag) => bag.orderRef?.orderId === order.id);
   const [receivedOn, setReceivedOn] = useState<string>(today);
   const [fields, setFields] = useState<Record<string, BagFields>>(() =>
-    Object.fromEntries(
-      mine.map((bag) => [
-        bag.id,
-        {
-          roastDate: bag.roastDate ?? '',
-          peak: bag.peakFromDays === undefined ? '' : String(bag.peakFromDays),
-          past: bag.pastPeakFromDays === undefined ? '' : String(bag.pastPeakFromDays),
-        },
-      ]),
-    ),
+    Object.fromEntries(mine.map((bag) => [bag.id, prefilled(bag)])),
   );
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
 
-  function edit(id: string, change: Partial<BagFields>) {
+  // A bag that arrives while the sheet is open has no entry yet, so it shows its own values.
+  function edit(bag: Bag, change: Partial<BagFields>) {
     setError(null);
-    setFields((current) => ({ ...current, [id]: { ...(current[id] ?? blank), ...change } }));
+    setFields((current) => ({
+      ...current,
+      [bag.id]: { ...(current[bag.id] ?? prefilled(bag)), ...change },
+    }));
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -75,7 +75,7 @@ export function ReceiveOrderSheet({
     try {
       const details: Record<string, ReceiveBagInput> = {};
       for (const bag of mine) {
-        const { roastDate, peak, past, peakBad, pastBad } = fields[bag.id] ?? blank;
+        const { roastDate, peak, past, peakBad, pastBad } = fields[bag.id] ?? prefilled(bag);
         if (peakBad || pastBad) throw new Error('Enter a whole number of days');
         const detail: ReceiveBagInput = {};
         if (roastDate) detail.roastDate = roastDate;
@@ -128,7 +128,7 @@ export function ReceiveOrderSheet({
         </Field>
         {mine.map((bag) => {
           const name = bagLabel(bag);
-          const value = fields[bag.id] ?? blank;
+          const value = fields[bag.id] ?? prefilled(bag);
           return (
             <fieldset key={bag.id} className="receive-bag">
               <legend>{name}</legend>
@@ -140,7 +140,7 @@ export function ReceiveOrderSheet({
                     aria-label={'Roast date for ' + name}
                     className="field__input"
                     value={value.roastDate}
-                    onChange={(event) => edit(bag.id, { roastDate: event.target.value })}
+                    onChange={(event) => edit(bag, { roastDate: event.target.value })}
                   />
                 )}
               </Field>
@@ -156,7 +156,7 @@ export function ReceiveOrderSheet({
                     className="field__input tabular"
                     value={value.peak}
                     onChange={(event) =>
-                      edit(bag.id, {
+                      edit(bag, {
                         peak: event.target.value,
                         peakBad: event.target.validity.badInput,
                       })
@@ -176,7 +176,7 @@ export function ReceiveOrderSheet({
                     className="field__input tabular"
                     value={value.past}
                     onChange={(event) =>
-                      edit(bag.id, {
+                      edit(bag, {
                         past: event.target.value,
                         pastBad: event.target.validity.badInput,
                       })

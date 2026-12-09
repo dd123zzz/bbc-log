@@ -448,3 +448,43 @@ it('does not clear a prefilled peak field that holds a malformed number', async 
   );
   expect(commit).not.toHaveBeenCalled();
 });
+
+it('shows a late-arriving bag’s own roast date and peak days, and saving keeps them', async () => {
+  const repo = await seeded(order());
+  renderAt(repo, '/orders/order-1');
+  fireEvent.click(await screen.findByRole('button', { name: 'Mark received' }));
+  const sheet = screen.getByRole('dialog', { name: 'Mark received' });
+  const late: Bag = {
+    ...(Object.values(await bagsOf(repo))[0] as Bag),
+    id: 'bag-late',
+    name: 'Late Coffee',
+    orderRef: { orderId: 'order-1', itemId: 'late' },
+    roastDate: '2026-12-01',
+    peakFromDays: 5,
+    pastPeakFromDays: 20,
+  };
+  await act(async () => {
+    await repo.commit([
+      {
+        kind: 'set',
+        path: bagPath('demo', 'bag-late'),
+        data: late as unknown as Record<string, unknown>,
+      },
+    ]);
+  });
+  const name = 'Test Roaster Late Coffee';
+  const value = (label: string) =>
+    (within(sheet).getByLabelText(label + ' for ' + name) as HTMLInputElement).value;
+  await within(sheet).findByLabelText('Roast date for ' + name);
+  expect(value('Roast date')).toBe('2026-12-01');
+  expect(value('Peak starts on day')).toBe('5');
+  expect(value('Past peak starts on day')).toBe('20');
+
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Save received' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect((await bagsOf(repo))['bag-late']).toMatchObject({
+    roastDate: '2026-12-01',
+    peakFromDays: 5,
+    pastPeakFromDays: 20,
+  });
+});
