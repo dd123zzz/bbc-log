@@ -1,4 +1,5 @@
 import type { Bag, DateKey } from '../../types.ts';
+import { daysAtFreezing, daysOffRoast } from '../format/index.ts';
 import { isActive } from '../inventory/index.ts';
 
 export type AgeBand = 'rest' | 'peak' | 'past';
@@ -16,8 +17,10 @@ export const AGE_BAND_LABEL: Record<AgeBand, string> = {
   past: 'Past peak',
 };
 
-export function ageChipLabel(days: number): string {
-  return `${AGE_BAND_LABEL[roastAgeBand(days)]} · ${days}d`;
+/** "Peak · 44 days off roast". With `frozen`, the age is the one at freezing: "Peak · frozen at 12 days". */
+export function ageChipLabel(days: number, variant: 'roast' | 'frozen' = 'roast'): string {
+  const phrase = variant === 'frozen' ? daysAtFreezing(days) : daysOffRoast(days);
+  return `${AGE_BAND_LABEL[roastAgeBand(days)]} · ${phrase}`;
 }
 
 function byRoastDesc(a: Bag, b: Bag): number {
