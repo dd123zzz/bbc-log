@@ -90,9 +90,9 @@ describe('Stage 2 replay golden', () => {
     const snapshot = structuredClone([...store.entries()]);
     expect(() => freeze(ctx(), bag(), { portions: [500] })).toThrow(UsageError);
     expect([...store.entries()]).toEqual(snapshot);
-  });
 
-  it('log accumulates and delete removes exactly one entry', () => {
+    // Continues from the scenario state above, so it stays in this one test and
+    // can't depend on test order (or fail under --sequence.shuffle).
     const e = entries();
     expect(e.map((x) => x.kind)).toEqual(['brew', 'brew', 'brew', 'freeze', 'correct']);
     const target = e[1];
