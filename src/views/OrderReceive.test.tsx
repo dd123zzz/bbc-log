@@ -1,0 +1,230 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import App from '../App.tsx';
+import { AuthProvider } from '../auth/AuthProvider.tsx';
+import { RepoProvider } from '../data/RepoProvider.tsx';
+import { createMemoryRepo } from '../data/memoryRepo.ts';
+import type { Repo } from '../data/repo.ts';
+import { equalAlloc, saveOrderOps } from '../lib/splits/index.ts';
+import { bagPath } from '../lib/writes/paths.ts';
+import { savePeopleOps } from '../lib/writes/settings.ts';
+import type { Bag, Order, OrderItem } from '../types.ts';
+
+afterEach(cleanup);
+
+const item: OrderItem = {
+  id: 'X',
+  roaster: 'Test Roaster',
+  name: 'Coffee X',
+  bagGrams: 100,
+  qty: 1,
+  unitPrice: 40,
+};
+
+const order = (fields: Partial<Order> = {}): Order => ({
+  id: 'order-1',
+  title: 'Coffee order',
+  seller: 'Roastful',
+  status: 'ordered',
+  ownerUid: 'demo',
+  viewerUids: [],
+  currency: 'USD',
+  date: '2026-12-04',
+  fxRate: 1,
+  tariffPct: 0,
+  items: [item],
+  extras: [],
+  participants: ['A'],
+  alloc: { X: equalAlloc(item, ['A']) },
+  payments: [],
+  v: 1,
+  ...fields,
+});
+
+/** An order as saved before sellers and statuses existed. */
+const legacy = (fields: Partial<Order>): Order => {
+  const full = order(fields);
+  delete full.seller;
+  delete full.status;
+  return full;
+};
+
+async function seeded(...orders: Order[]): Promise<Repo> {
+  const repo = createMemoryRepo({ storage: null });
+  await repo.commit([
+    ...savePeopleOps('demo', [{ id: 'A', name: 'A', initials: 'AA' }], 'A'),
+    ...orders.flatMap((entry) =>
+      saveOrderOps('demo', entry, 'A', {
+        newBagId: () => 'bag-' + entry.id,
+        existingBags: [],
+      }),
+    ),
+  ]);
+  return repo;
+}
+
+function renderAt(repo: Repo, path: string) {
+  window.history.replaceState(null, '', '#' + path);
+  render(
+    <AuthProvider demo>
+      <RepoProvider repo={repo}>
+        <App />
+      </RepoProvider>
+    </AuthProvider>,
+  );
+}
+
+const bagsOf = async (repo: Repo) => repo.getCollection<Bag>('users/demo/bags');
+
+it('lists Ordered and Received labels with "Seller · date · N items"', async () => {
+  const repo = await seeded(
+    order(),
+    legacy({
+      id: 'order-2',
+      title: 'Old order',
+      date: '2026-11-01',
+    }),
+  );
+  renderAt(repo, '/orders');
+  const list = await screen.findByRole('list', { name: 'Orders' });
+  const [newer, older] = within(list).getAllByRole('link');
+  expect(newer.textContent).toContain('Roastful · 2026-12-04 · 1 item');
+  expect(within(newer).getByText('Ordered')).toBeTruthy();
+  // Orders saved before sellers fall back to their title, and before status count as received.
+  expect(older.textContent).toContain('Old order · 2026-11-01 · 1 item');
+  expect(within(older).getByText('Received')).toBeTruthy();
+});
+
+it('shows Ordered bags as on the way, and no receiving actions on someone else’s view', async () => {
+  const repo = await seeded(order());
+  renderAt(repo, '/orders/order-1');
+  expect(await screen.findByText('Ordered')).toBeTruthy();
+  expect(screen.getByText('Seller Roastful')).toBeTruthy();
+  const bags = screen.getByRole('list', { name: 'My bags' });
+  expect(within(bags).getByText('On the way')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Mark received' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Mark as not received' })).toBeNull();
+});
+
+it('moves a bag onto the Shelf before the receive save resolves, in one commit', async () => {
+  const repo = await seeded(order());
+  const real = repo.commit.bind(repo);
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const commit = vi.fn(async (...args: Parameters<Repo['commit']>) => {
+    await real(...args);
+    await gate;
+  });
+  repo.commit = commit as Repo['commit'];
+
+  renderAt(repo, '/orders/order-1');
+  fireEvent.click(await screen.findByRole('button', { name: 'Mark received' }));
+  const sheet = screen.getByRole('dialog', { name: 'Mark received' });
+  fireEvent.change(within(sheet).getByLabelText('Received date'), {
+    target: { value: '2027-01-03' },
+  });
+  const name = 'Test Roaster Coffee X';
+  fireEvent.change(within(sheet).getByLabelText('Roast date for ' + name), {
+    target: { value: '2026-12-30' },
+  });
+  fireEvent.change(within(sheet).getByLabelText('Peak starts on day for ' + name), {
+    target: { value: '5' },
+  });
+  fireEvent.change(within(sheet).getByLabelText('Past peak starts on day for ' + name), {
+    target: { value: '20' },
+  });
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Save received' }));
+
+  // The commit has not resolved: the sheet is still open and disabled...
+  await waitFor(() => expect(commit).toHaveBeenCalledTimes(1));
+  await waitFor(() =>
+    expect(
+      within(sheet).getByRole<HTMLButtonElement>('button', { name: 'Save received' }).disabled,
+    ).toBe(true),
+  );
+  // ...yet the bag is already on the Shelf.
+  fireEvent.click(screen.getByRole('link', { name: 'Shelf' }));
+  const shelf = await screen.findByRole('list', { name: 'Active bags' });
+  expect(within(shelf).getByText('Test Roaster Coffee X')).toBeTruthy();
+
+  await act(async () => release());
+  expect(commit).toHaveBeenCalledTimes(1);
+  const ops = commit.mock.calls[0][0];
+  expect(ops).toHaveLength(2);
+  expect(ops[0]).toMatchObject({
+    kind: 'update',
+    path: 'orders/order-1',
+    fields: { status: 'received', receivedOn: '2027-01-03' },
+  });
+  const [saved] = Object.values(await bagsOf(repo));
+  expect(saved).toMatchObject({
+    roastDate: '2026-12-30',
+    peakFromDays: 5,
+    pastPeakFromDays: 20,
+    purchased: '2027-01',
+  });
+  expect(saved.inTransit).toBeUndefined();
+});
+
+it('sends only the fields that were filled in, and keeps the sheet open on an invalid window', async () => {
+  const repo = await seeded(order());
+  const commit = vi.spyOn(repo, 'commit');
+  renderAt(repo, '/orders/order-1');
+  fireEvent.click(await screen.findByRole('button', { name: 'Mark received' }));
+  const sheet = screen.getByRole('dialog', { name: 'Mark received' });
+  const name = 'Test Roaster Coffee X';
+  fireEvent.change(within(sheet).getByLabelText('Peak starts on day for ' + name), {
+    target: { value: '20' },
+  });
+  fireEvent.change(within(sheet).getByLabelText('Past peak starts on day for ' + name), {
+    target: { value: '5' },
+  });
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Save received' }));
+  expect((await within(sheet).findByRole('alert')).textContent).toBe(
+    'Peak must start before past peak',
+  );
+  expect(commit).not.toHaveBeenCalled();
+
+  fireEvent.change(within(sheet).getByLabelText('Peak starts on day for ' + name), {
+    target: { value: '' },
+  });
+  fireEvent.change(within(sheet).getByLabelText('Past peak starts on day for ' + name), {
+    target: { value: '' },
+  });
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Save received' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(commit).toHaveBeenCalledTimes(1);
+  const [saved] = Object.values(await bagsOf(repo));
+  expect(saved.roastDate).toBeNull();
+  expect(saved.peakFromDays).toBeUndefined();
+  expect(screen.getByRole('button', { name: 'Mark as not received' })).toBeTruthy();
+});
+
+it('undoes receiving for an unused order, putting its bags back on the way', async () => {
+  const repo = await seeded(order({ status: 'received', receivedOn: '2026-12-08' }));
+  renderAt(repo, '/orders/order-1');
+  expect(await screen.findByText('Received Dec 8')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Mark as not received' }));
+  expect(await screen.findByRole('button', { name: 'Mark received' })).toBeTruthy();
+  expect(
+    within(screen.getByRole('list', { name: 'My bags' })).getByText('On the way'),
+  ).toBeTruthy();
+  const [saved] = Object.values(await bagsOf(repo));
+  expect(saved.inTransit).toBe(true);
+});
+
+it('rejects Mark as not received after a brew with a visible message', async () => {
+  const repo = await seeded(order({ status: 'received', receivedOn: '2026-12-08' }));
+  await repo.commit([
+    { kind: 'update', path: bagPath('demo', 'bag-order-1'), fields: { consumedG: 15 } },
+  ]);
+  const commit = vi.spyOn(repo, 'commit');
+  renderAt(repo, '/orders/order-1');
+  fireEvent.click(await screen.findByRole('button', { name: 'Mark as not received' }));
+  expect((await screen.findByRole('alert')).textContent).toBe(
+    'A bag from this order has already been used or frozen',
+  );
+  expect(commit).not.toHaveBeenCalled();
+  expect(screen.getByText('Received Dec 8')).toBeTruthy();
+});

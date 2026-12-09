@@ -1,0 +1,178 @@
+import { useRef, useState, type FormEvent } from 'react';
+import { Button, Sheet } from '../../components/index.ts';
+import { useRepo } from '../../data/RepoProvider.tsx';
+import { useUid } from '../../hooks/useBags.ts';
+import { useToday } from '../../hooks/useToday.ts';
+import { receiveOrderOps, type ReceiveBagInput } from '../../lib/writes/receive.ts';
+import type { Bag, Order, Settings } from '../../types.ts';
+import { ErrorText, Field } from './fields.tsx';
+import { bagLabel } from './helpers.ts';
+import '../orders.css';
+
+interface BagFields {
+  roastDate: string;
+  peak: string;
+  past: string;
+}
+
+/** A blank field is not sent. Anything else is a number the builder checks. */
+const days = (value: string): number | undefined =>
+  value.trim() === '' ? undefined : Number(value);
+
+export function ReceiveOrderSheet({
+  order,
+  bags,
+  access,
+  onClose,
+}: {
+  order: Order;
+  /** Every bag the user owns. The sheet and the builder pick out this order's. */
+  bags: readonly Bag[];
+  access: Pick<Settings, 'accessRevision'>;
+  onClose: () => void;
+}) {
+  const uid = useUid();
+  const repo = useRepo();
+  const today = useToday();
+  const mine = bags.filter((bag) => bag.orderRef?.orderId === order.id);
+  const [receivedOn, setReceivedOn] = useState<string>(today);
+  const [fields, setFields] = useState<Record<string, BagFields>>(() =>
+    Object.fromEntries(
+      mine.map((bag) => [
+        bag.id,
+        {
+          roastDate: bag.roastDate ?? '',
+          peak: bag.peakFromDays === undefined ? '' : String(bag.peakFromDays),
+          past: bag.pastPeakFromDays === undefined ? '' : String(bag.pastPeakFromDays),
+        },
+      ]),
+    ),
+  );
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const busy = useRef(false);
+
+  function edit(id: string, change: Partial<BagFields>) {
+    setError(null);
+    setFields((current) => ({ ...current, [id]: { ...current[id], ...change } }));
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy.current) return;
+    setError(null);
+    let ops;
+    try {
+      const details: Record<string, ReceiveBagInput> = {};
+      for (const bag of mine) {
+        const { roastDate, peak, past } = fields[bag.id];
+        const detail: ReceiveBagInput = {};
+        if (roastDate) detail.roastDate = roastDate;
+        if (days(peak) !== undefined) detail.peakFromDays = days(peak);
+        if (days(past) !== undefined) detail.pastPeakFromDays = days(past);
+        if (Object.keys(detail).length > 0) details[bag.id] = detail;
+      }
+      ops = receiveOrderOps(uid, order, bags, { receivedOn, bags: details }, { access });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not mark this order received');
+      return;
+    }
+    busy.current = true;
+    setPending(true);
+    try {
+      await repo.commit(ops);
+      onClose();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not mark this order received');
+      busy.current = false;
+      setPending(false);
+    }
+  }
+
+  return (
+    <Sheet
+      open
+      title="Mark received"
+      onClose={() => {
+        if (!pending) onClose();
+      }}
+    >
+      <form className="sheet-form" onSubmit={(event) => void save(event)}>
+        <Field label="Received date">
+          {(id) => (
+            <input
+              id={id}
+              type="date"
+              className="field__input"
+              value={receivedOn}
+              onChange={(event) => {
+                setError(null);
+                setReceivedOn(event.target.value);
+              }}
+            />
+          )}
+        </Field>
+        {mine.map((bag) => {
+          const name = bagLabel(bag);
+          const value = fields[bag.id];
+          return (
+            <fieldset key={bag.id} className="receive-bag">
+              <legend>{name}</legend>
+              <Field label="Roast date">
+                {(id) => (
+                  <input
+                    id={id}
+                    type="date"
+                    aria-label={'Roast date for ' + name}
+                    className="field__input"
+                    value={value.roastDate}
+                    onChange={(event) => edit(bag.id, { roastDate: event.target.value })}
+                  />
+                )}
+              </Field>
+              <Field label="Peak starts on day">
+                {(id) => (
+                  <input
+                    id={id}
+                    type="number"
+                    inputMode="numeric"
+                    min="0"
+                    step="1"
+                    aria-label={'Peak starts on day for ' + name}
+                    className="field__input tabular"
+                    value={value.peak}
+                    onChange={(event) => edit(bag.id, { peak: event.target.value })}
+                  />
+                )}
+              </Field>
+              <Field label="Past peak starts on day">
+                {(id) => (
+                  <input
+                    id={id}
+                    type="number"
+                    inputMode="numeric"
+                    min="0"
+                    step="1"
+                    aria-label={'Past peak starts on day for ' + name}
+                    className="field__input tabular"
+                    value={value.past}
+                    onChange={(event) => edit(bag.id, { past: event.target.value })}
+                  />
+                )}
+              </Field>
+            </fieldset>
+          );
+        })}
+        <ErrorText message={error} />
+        <div className="actions">
+          <Button type="submit" disabled={pending}>
+            Save received
+          </Button>
+          <Button variant="secondary" disabled={pending} onClick={onClose}>
+            Cancel
+          </Button>
+        </div>
+      </form>
+    </Sheet>
+  );
+}

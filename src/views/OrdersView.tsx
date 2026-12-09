@@ -3,7 +3,9 @@ import { Card, LargeTitle, ListGroup, ListRow } from '../components/index.ts';
 import { PlusIcon } from '../components/icons.tsx';
 import { useAccountBalances } from '../hooks/useAccountBalances.ts';
 import { formatCents } from '../lib/format/index.ts';
+import { orderSeller } from '../lib/orders/status.ts';
 import { BalanceSummary, MyNet } from './BalanceTable.tsx';
+import { OrderStatusLabel } from './OrderStatus.tsx';
 import './order-plan.css';
 import './views.css';
 
@@ -64,6 +66,7 @@ export default function OrdersView() {
                     key={order.id}
                     title={order.title}
                     detail="Couldn't calculate this order"
+                    trailing={<OrderStatusLabel order={order} />}
                     to={to}
                   />
                 );
@@ -77,9 +80,17 @@ export default function OrdersView() {
                   key={order.id}
                   title={order.title}
                   to={to}
-                  detail={order.date + ' · ' + itemCount + (itemCount === 1 ? ' item' : ' items')}
+                  detail={
+                    orderSeller(order) +
+                    ' · ' +
+                    order.date +
+                    ' · ' +
+                    itemCount +
+                    (itemCount === 1 ? ' item' : ' items')
+                  }
                   trailing={
                     <span className="order-row-balances">
+                      <OrderStatusLabel order={order} />
                       {share !== undefined && <span>My share {formatCents(share)}</span>}
                       {selfId && <MyNet net={net} settled="Settled" />}
                     </span>
@@ -111,7 +122,8 @@ export default function OrdersView() {
                 <ListRow
                   key={order.id}
                   title={order.title}
-                  detail={order.date}
+                  detail={orderSeller(order) + ' · ' + order.date}
+                  trailing={<OrderStatusLabel order={order} />}
                   to={'/orders/' + order.id}
                 />
               ))}

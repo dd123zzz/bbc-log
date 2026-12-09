@@ -1,10 +1,14 @@
+import { useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Card, LargeTitle, ListGroup, ListRow } from '../components/index.ts';
+import { Button, Card, LargeTitle, ListGroup, ListRow } from '../components/index.ts';
+import { useRepo } from '../data/RepoProvider.tsx';
 import { useBags, useUid } from '../hooks/useBags.ts';
 import { useOrder } from '../hooks/useOrders.ts';
 import { usePeople } from '../hooks/usePeople.ts';
+import { useToday } from '../hooks/useToday.ts';
 import { formatCents, formatGrams } from '../lib/format/index.ts';
 import { currentG } from '../lib/inventory/index.ts';
+import { isReceived, orderSeller } from '../lib/orders/status.ts';
 import { orderNets } from '../lib/settle/index.ts';
 import {
   itemCost,
@@ -13,10 +17,14 @@ import {
   sharedOrderPeople,
   validateOrder,
 } from '../lib/splits/index.ts';
+import { unreceiveOrderOps } from '../lib/writes/receive.ts';
 import type { Order } from '../types.ts';
 import { BalanceTable } from './BalanceTable.tsx';
 import { OrderPayments } from './OrderPayments.tsx';
 import { OrderSharesTable } from './OrderSharesTable.tsx';
+import { OrderStatusLabel } from './OrderStatus.tsx';
+import { ErrorText } from './sheets/fields.tsx';
+import { ReceiveOrderSheet } from './sheets/ReceiveOrderSheet.tsx';
 import { bagLabel } from './sheets/helpers.ts';
 import './orders.css';
 import './views.css';
@@ -40,6 +48,12 @@ export default function OrderView() {
   const { data: order, sharedOwnerName, loading, error } = useOrder(id);
   const { settings } = usePeople();
   const { bags } = useBags();
+  const repo = useRepo();
+  const today = useToday();
+  const [receiving, setReceiving] = useState(false);
+  const [receiveError, setReceiveError] = useState<string | null>(null);
+  const [undoing, setUndoing] = useState(false);
+  const busy = useRef(false);
   const editable = order?.ownerUid === uid;
   const people = !order
     ? []
@@ -49,6 +63,28 @@ export default function OrderView() {
   const names = new Map(people.map(({ id, name }) => [id, name]));
   const linkedBags = editable ? bags.filter((bag) => bag.orderRef?.orderId === id) : [];
   const calculated = order && calculateOrder(order);
+
+  async function unreceive(target: Order) {
+    if (busy.current) return;
+    setReceiveError(null);
+    let ops;
+    try {
+      ops = unreceiveOrderOps(uid, target, bags, { access: settings });
+    } catch (cause) {
+      setReceiveError(cause instanceof Error ? cause.message : 'Could not undo receiving');
+      return;
+    }
+    busy.current = true;
+    setUndoing(true);
+    try {
+      await repo.commit(ops);
+    } catch (cause) {
+      setReceiveError(cause instanceof Error ? cause.message : 'Could not undo receiving');
+    } finally {
+      busy.current = false;
+      setUndoing(false);
+    }
+  }
 
   return (
     <>
@@ -78,9 +114,42 @@ export default function OrderView() {
       )}
       {order && calculated && (
         <>
-          <p className="hint">
+          <p className="hint order-meta">
+            <OrderStatusLabel order={order} today={today} />
+            <span>Seller {orderSeller(order)}</span>
             <time dateTime={order.date}>{order.date}</time>
           </p>
+          {editable && (
+            <div className="order-actions">
+              {isReceived(order) ? (
+                <Button
+                  variant="secondary"
+                  disabled={undoing}
+                  onClick={() => void unreceive(order)}
+                >
+                  Mark as not received
+                </Button>
+              ) : (
+                <Button
+                  onClick={() => {
+                    setReceiveError(null);
+                    setReceiving(true);
+                  }}
+                >
+                  Mark received
+                </Button>
+              )}
+              <ErrorText message={receiveError} />
+            </div>
+          )}
+          {editable && receiving && (
+            <ReceiveOrderSheet
+              order={order}
+              bags={bags}
+              access={settings}
+              onClose={() => setReceiving(false)}
+            />
+          )}
           <h2 className="section-title">Item costs</h2>
           <Card>
             <div
@@ -129,6 +198,7 @@ export default function OrderView() {
                     <ListRow
                       key={bag.id}
                       title={bagLabel(bag)}
+                      detail={bag.inTransit ? 'On the way' : undefined}
                       trailing={formatGrams(currentG(bag))}
                       to={'/bag/' + bag.id}
                     />
