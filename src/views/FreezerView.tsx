@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Card, LargeTitle, ListGroup, ListRow, RoastAgeChip } from '../components/index.ts';
 import { useBags } from '../hooks/useBags.ts';
-import { formatGrams } from '../lib/format/index.ts';
+import { useToday } from '../hooks/useToday.ts';
+import { formatGrams, formatRoastDate } from '../lib/format/index.ts';
 import { activePortions, portionAgeDays } from '../lib/inventory/index.ts';
 import type { Bag, Portion } from '../types.ts';
 import { LogBrewSheet } from './sheets/LogBrewSheet.tsx';
@@ -17,6 +18,7 @@ interface Item {
 
 export default function FreezerView() {
   const { bags, loading } = useBags();
+  const today = useToday();
   const [error, setError] = useState<string | null>(null);
   const [pick, setPick] = useState<Item | null>(null);
   const items = useMemo<Item[]>(() => {
@@ -53,7 +55,9 @@ export default function FreezerView() {
                 title={bagLabel(it.bag)}
                 detail={
                   <span className="bag-row__meta">
-                    <span className="bag-row__frozen">Frozen {it.portion.frozenOn}</span>
+                    <span className="bag-row__frozen">
+                      Frozen {formatRoastDate(it.portion.frozenOn, today)}
+                    </span>
                     <RoastAgeChip days={portionAgeDays(it.bag, it.portion)} variant="frozen" />
                   </span>
                 }

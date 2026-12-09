@@ -200,7 +200,7 @@ export default function StatsView() {
                     key={bag.id}
                     to={'/bag/' + bag.id}
                     title={bagLabel(bag)}
-                    detail={frozen ? 'Age at freezing' : 'Shelf age'}
+                    detail={frozen ? 'Frozen' : 'On shelf'}
                     trailing={<RoastAgeChip days={ageDays} variant={frozen ? 'frozen' : 'roast'} />}
                   />
                 ))}
