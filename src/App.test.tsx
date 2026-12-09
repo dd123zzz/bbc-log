@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import App from './App.tsx';
 import { AuthProvider } from './auth/AuthProvider.tsx';
 import AuthGate from './auth/AuthGate.tsx';
@@ -178,7 +178,9 @@ describe('Email and password sign-in', () => {
     expect((await screen.findByRole('alert')).textContent).toBe(
       'Close other BBC Log tabs or the installed app, then sign out again.',
     );
-    expect(sessionStorage.getItem('bbc-log-sign-out-notice')).toBeNull();
+    // The notice renders from the first render; the mount effect forgets it afterwards,
+    // which can land a tick after the alert is found.
+    await waitFor(() => expect(sessionStorage.getItem('bbc-log-sign-out-notice')).toBeNull());
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
   });
 
