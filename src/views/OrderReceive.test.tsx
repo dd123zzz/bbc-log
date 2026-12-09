@@ -234,12 +234,23 @@ it('rejects Mark as not received after a brew with a visible message', async () 
 
 /** Holds back the first snapshot of the bags collection until `release` is called. */
 function holdBags(repo: Repo) {
-  const real = repo.subscribeCollection.bind(repo);
+  type Snapshot = Parameters<Parameters<Repo['subscribeCollection']>[1]>;
+  const real = repo.subscribeCollection.bind(repo) as (
+    path: string,
+    cb: (...args: Snapshot) => void,
+    opts?: { where?: unknown[] },
+    onError?: (error: Error) => void,
+  ) => () => void;
   const held: (() => void)[] = [];
-  repo.subscribeCollection = ((path, cb, opts, onError) => {
+  repo.subscribeCollection = ((
+    path: string,
+    cb: (...args: Snapshot) => void,
+    opts?: { where?: unknown[] },
+    onError?: (error: Error) => void,
+  ) => {
     if (!path.endsWith('/bags')) return real(path, cb, opts, onError);
     let open = false;
-    let latest: Parameters<typeof cb> | null = null;
+    let latest: Snapshot | null = null;
     held.push(() => {
       open = true;
       if (latest) cb(...latest);
