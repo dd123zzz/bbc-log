@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import App from '../App.tsx';
 import { AuthProvider } from '../auth/AuthProvider.tsx';
@@ -196,6 +196,24 @@ it('prefills the existing editor, then saves the order and both Shelf bags in on
   expect(priced).toEqual({ 'Coffee P': 1600, 'Coffee Q': 600 });
   fireEvent.click(screen.getByRole('link', { name: 'Shelf' }));
   expect(screen.queryByRole('list', { name: 'Active bags' })).toBeNull();
+
+  // Marking it received moves both bags onto the Shelf at their landed cost.
+  fireEvent.click(screen.getByRole('link', { name: 'Orders' }));
+  fireEvent.click(await screen.findByRole('link', { name: /Edited planned order/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Mark received' }));
+  fireEvent.click(
+    within(screen.getByRole('dialog')).getByRole('button', { name: 'Save received' }),
+  );
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  fireEvent.click(screen.getByRole('link', { name: 'Shelf' }));
+  const shelf = within(await screen.findByRole('list', { name: 'Active bags' }));
+  for (const [name, price, perGram] of [
+    ['Coffee P', '$16.00', '$0.320/g'],
+    ['Coffee Q', '$6.00', '$0.120/g'],
+  ]) {
+    const bag = within(shelf.getByRole('link', { name: new RegExp(name) }));
+    for (const text of ['50.0 g', price, perGram]) expect(bag.getByText(text)).toBeTruthy();
+  }
 });
 
 it('checks a first-time plan by document ID and creates Me only in the save batch', async () => {
