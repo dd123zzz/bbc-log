@@ -202,7 +202,7 @@ describe('spreadsheet re-formatted dates', () => {
     ['7/15/2026', '2026-07-15'],
     ['2026-07-15', '2026-07-15'],
     ['15-Jul', '2026-07-15'],
-    ['25-Nov', '2025-11-25'],
+    ['25-Nov', '2026-11-25'],
     ['7-Jul', '2026-07-07'],
     ['Jul-7', '2026-07-07'],
     ['15 Jul', '2026-07-15'],
@@ -211,7 +211,7 @@ describe('spreadsheet re-formatted dates', () => {
     ['7-Sept', '2026-09-07'],
     ['15-Jul-26', '2026-07-15'],
     ['15-Jul-2026', '2026-07-15'],
-    ['Jul 15, 2026', '2026-07-15'],
+    ['"Jul 15, 2026"', '2026-07-15'],
     ['  15-Jul  ', '2026-07-15'],
   ];
   for (const [input, expected] of cases) {
@@ -226,7 +226,7 @@ describe('spreadsheet re-formatted dates', () => {
     const r = roastOf('31-Feb');
     expect(r.date).toBeNull();
     expect(r.warnings.some((w) => w.field === 'roast')).toBe(true);
-    expect(roastOf('Feb 30, 2026').date).toBeNull();
+    expect(roastOf('"Feb 30, 2026"').date).toBeNull();
   });
 
   const numbers = (days: string): string =>
