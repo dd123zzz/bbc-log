@@ -338,7 +338,16 @@ export function saveOrderOps(
     const fields: Record<string, unknown> = { grams, costCents, orderRef, name, roaster };
     if (previous.distributor !== distributor) fields.distributor = distributor;
     if (previous.purchased !== purchased) fields.purchased = purchased;
-    if (bag.inTransit === true && previous.inTransit !== true) fields.inTransit = true;
+    if (bag.inTransit === true && previous.inTransit !== true) {
+      if (
+        previous.consumedG !== 0 ||
+        Object.keys(previous.portions).length > 0 ||
+        previous.lastDoseG !== undefined
+      ) {
+        throw new SplitError(name + ' has already been used, so it can’t go back in transit');
+      }
+      fields.inTransit = true;
+    }
     if (bag.inTransit !== true && previous.inTransit === true) fields.inTransit = deleteField();
     ops.push({ kind: 'update', path, fields });
     existing.delete(orderRef.itemId);

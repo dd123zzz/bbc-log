@@ -591,4 +591,28 @@ describe('sellers and order status', () => {
       expect(bag).toMatchObject({ inTransit: true, purchased: '2026-12', distributor: 'Roastful' });
     }
   });
+
+  it('refuses to put a bag with usage back in transit', () => {
+    const received: Order = { ...ordered, status: 'received', receivedOn: '2027-01-03' };
+    const created = applyOps(
+      new Map(),
+      saveOrderOps('u', received, 'A', { newBagId, existingBags: [] }),
+      nowIso,
+    );
+    const bag = created.get(xPath) as unknown as Bag;
+    const used: Bag[] = [
+      { ...bag, consumedG: 5 },
+      { ...bag, consumedG: -5 },
+      { ...bag, portions: { p: { grams: 5, consumedG: 0, frozenOn: '2027-01-04' } } },
+      { ...bag, lastDoseG: 15 },
+    ];
+    for (const changed of used) {
+      const existingBags = [changed, created.get(yPath) as unknown as Bag];
+      expect(() => saveOrderOps('u', ordered, 'A', { newBagId, existingBags })).toThrow(SplitError);
+    }
+    const untouched = [bag, created.get(yPath) as unknown as Bag];
+    expect(() =>
+      saveOrderOps('u', ordered, 'A', { newBagId, existingBags: untouched }),
+    ).not.toThrow();
+  });
 });
