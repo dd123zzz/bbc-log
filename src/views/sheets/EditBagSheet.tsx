@@ -7,6 +7,8 @@ import { editBag } from '../../lib/writes/usage.ts';
 import type { Bag } from '../../types.ts';
 import { ErrorText, Field } from './fields.tsx';
 
+const BAD_DAYS = 'Enter a whole number of days';
+
 /** A number sets the field, a cleared field removes it (`null`), and an untouched blank leaves it alone. */
 function peakChange(value: string, current: number | undefined): number | null | undefined {
   if (value.trim() !== '') return Number(value);
@@ -31,6 +33,8 @@ export function EditBagSheet({
   const [past, setPast] = useState(
     bag.pastPeakFromDays === undefined ? '' : String(bag.pastPeakFromDays),
   );
+  // A half-typed number ("5e") reads as '' but isn't blank, so it must never clear a saved value.
+  const [badInput, setBadInput] = useState({ peak: false, past: false });
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const roastRef = useRef<HTMLInputElement>(null);
@@ -43,6 +47,10 @@ export function EditBagSheet({
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;
+    if (badInput.peak || badInput.past) {
+      setError(BAD_DAYS);
+      return;
+    }
     setError(null);
     setPending(true);
     try {
@@ -93,7 +101,8 @@ export function EditBagSheet({
               className="field__input tabular"
               value={peak}
               onChange={(event) => {
-                setError(null);
+                setError(event.target.validity.badInput ? BAD_DAYS : null);
+                setBadInput((current) => ({ ...current, peak: event.target.validity.badInput }));
                 setPeak(event.target.value);
               }}
             />
@@ -110,7 +119,8 @@ export function EditBagSheet({
               className="field__input tabular"
               value={past}
               onChange={(event) => {
-                setError(null);
+                setError(event.target.validity.badInput ? BAD_DAYS : null);
+                setBadInput((current) => ({ ...current, past: event.target.validity.badInput }));
                 setPast(event.target.value);
               }}
             />

@@ -87,3 +87,28 @@ it('shows an error when peak is not before past peak', async () => {
   expect(onClose).not.toHaveBeenCalled();
   expect((await stored(repo)).peakFromDays).toBeUndefined();
 });
+
+it.each(['Peak starts on day', 'Past peak starts on day'])(
+  'does not delete the saved value when %s holds a malformed number',
+  async (label) => {
+    const { repo, onClose } = await open(bag({ peakFromDays: 5, pastPeakFromDays: 20 }));
+    const commit = vi.spyOn(repo, 'commit');
+    const input = screen.getByLabelText<HTMLInputElement>(label);
+    // A browser reports "5e" as an empty value with `validity.badInput` set.
+    Object.defineProperty(input, 'validity', { value: { badInput: true }, configurable: true });
+    fireEvent.change(input, { target: { value: '' } });
+    expect((await screen.findByRole('alert')).textContent).toBe('Enter a whole number of days');
+    fireEvent.click(screen.getByRole('button', { name: 'Save bag' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Enter a whole number of days');
+    expect(commit).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(await stored(repo)).toMatchObject({ peakFromDays: 5, pastPeakFromDays: 20 });
+
+    // Typing a valid number again clears the error and saves.
+    Object.defineProperty(input, 'validity', { value: { badInput: false }, configurable: true });
+    fireEvent.change(input, { target: { value: label.startsWith('Past') ? '30' : '6' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save bag' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  },
+);
