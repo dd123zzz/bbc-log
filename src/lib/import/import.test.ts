@@ -257,3 +257,36 @@ describe('spreadsheet re-formatted dates', () => {
     expect(importInventoryCsv(text, opts).sheetDate).toBe('2026-12-04');
   });
 });
+
+describe('date parsing hardening', () => {
+  const one = (roast: string, o = opts) =>
+    importInventoryCsv(csv(`1,R,N,D,${roast},50,26,24,$27.00,aug,,0.54,`), o);
+  it('rejects non-month words that share a 3-letter prefix', () => {
+    for (const w of ['Decaf 12', 'Market 5', 'Janitor 3', '7-Marble']) {
+      const r = one(w);
+      expect(r.bags[0].roastDate ?? null).toBeNull();
+      expect(r.warnings.some((x) => x.field === 'roast')).toBe(true);
+    }
+  });
+  it('accepts full month names and trailing dot', () => {
+    expect(one('7 July').bags[0].roastDate).toBe('2026-07-07');
+    expect(one('Sept. 7').bags[0].roastDate).toBe('2026-09-07');
+  });
+  it('warns on explicit years after asOf', () => {
+    const o = { asOf: '2026-12-09' };
+    for (const w of ['7/15/99', '12/31/27']) {
+      const r = one(w, o);
+      expect(r.bags[0].roastDate ?? null).toBeNull();
+      expect(r.warnings.some((x) => x.field === 'roast')).toBe(true);
+    }
+    expect(one('12/9/26', o).bags[0].roastDate).toBe('2026-12-09');
+  });
+  it('sheet date prefers numeric, last cell, ignoring distractors', () => {
+    const text =
+      ['x,,', 'Batch,Mar 5 2025,Decaf 3 26,12/4/26', 'a,b,3/1/2026,12/4/26', HEADER].join('\n') +
+      '\n';
+    expect(importInventoryCsv(text, opts).sheetDate).toBe('2026-12-04');
+    const text2 = ['Batch,Mar 5 2025,Decaf 3 26', HEADER].join('\n') + '\n';
+    expect(importInventoryCsv(text2, opts).sheetDate).toBe('2025-03-05');
+  });
+});
