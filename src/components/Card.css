@@ -48,6 +48,13 @@
 }
 
 .list-row__trailing {
+  /* Never shrinks below its content (grams stay whole); content wider than 55% (a chip) ellipsizes. */
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+  max-width: 55%;
+  overflow: hidden;
   color: var(--text-2);
   white-space: nowrap;
 }
