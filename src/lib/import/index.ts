@@ -66,13 +66,31 @@ function parseNum(s: string): number | null {
 
 type RoastSpec = { y: number | null; m: number; d: number };
 
-function parseRoast(cell: string): RoastSpec | null {
+function expandYear(text: string): number {
+  const y = Number(text);
+  return text.length <= 2 ? 2000 + y : y;
+}
+
+function parseRoast(raw: string): RoastSpec | null {
+  const cell = raw.trim();
   let m = /^(\d{1,2})\/(\d{1,2})$/.exec(cell);
   if (m) return { y: null, m: Number(m[1]), d: Number(m[2]) };
-  m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(cell);
-  if (m) return { y: Number(m[3]), m: Number(m[1]), d: Number(m[2]) };
+  m = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/.exec(cell);
+  if (m) return { y: expandYear(m[3]), m: Number(m[1]), d: Number(m[2]) };
   m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(cell);
   if (m) return { y: Number(m[1]), m: Number(m[2]), d: Number(m[3]) };
+  // D-MMM, D MMM, D-MMM-YY(YY), D MMM YYYY
+  m = /^(\d{1,2})[-\s]+([A-Za-z]{3,})\.?(?:[-\s,]+(\d{2}|\d{4}))?$/.exec(cell);
+  if (m) {
+    const mo = monthNumber(m[2]);
+    if (mo !== null) return { y: m[3] ? expandYear(m[3]) : null, m: mo, d: Number(m[1]) };
+  }
+  // MMM-D, MMM D, MMM D, YYYY, MMM-D-YY
+  m = /^([A-Za-z]{3,})\.?[-\s]+(\d{1,2})(?:[-\s,]+(\d{2}|\d{4}))?$/.exec(cell);
+  if (m) {
+    const mo = monthNumber(m[1]);
+    if (mo !== null) return { y: m[3] ? expandYear(m[3]) : null, m: mo, d: Number(m[2]) };
+  }
   return null;
 }
 
@@ -117,9 +135,9 @@ export function importInventoryCsv(text: string, opts: ImportOptions): ImportRes
   if (sheetDate === null) {
     outer: for (const r of rows.slice(0, headerIdx)) {
       for (const cell of r) {
-        const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(cell.trim());
-        if (m && validDate(Number(m[3]), Number(m[1]), Number(m[2]))) {
-          sheetDate = dateKey(Number(m[3]), Number(m[1]), Number(m[2]));
+        const spec = parseRoast(cell);
+        if (spec && spec.y !== null && validDate(spec.y, spec.m, spec.d)) {
+          sheetDate = dateKey(spec.y, spec.m, spec.d);
           break outer;
         }
       }
