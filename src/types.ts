@@ -33,6 +33,12 @@ export interface Bag {
   orderRef?: { orderId: string; itemId: string };
   archived: boolean;
   lastDoseG?: Grams;
+  /** Set while the bag's order is Ordered. Missing means the bag is on hand. */
+  inTransit?: true;
+  /** Day off roast when the peak band starts. Whole days from 0. */
+  peakFromDays?: number;
+  /** Day off roast when the past-peak band starts. Whole days from 0, after `peakFromDays`. */
+  pastPeakFromDays?: number;
 }
 
 export type LogKind = 'brew' | 'correct' | 'freeze';
@@ -93,6 +99,8 @@ export interface Payment {
   at: DateKey;
 }
 
+export type OrderStatus = 'ordered' | 'received';
+
 export interface Order {
   id: string;
   ownerUid: string;
@@ -102,6 +110,12 @@ export interface Order {
   accessRevision?: number;
   editRevision?: number;
   title: string;
+  /** A shop or a method. Missing means use `title`. */
+  seller?: string;
+  /** Missing means received. */
+  status?: OrderStatus;
+  /** Set when the order is received. */
+  receivedOn?: DateKey;
   date: DateKey;
   currency: string;
   /** USD per unit of the order currency. */

@@ -2,8 +2,10 @@ import type { WriteOp } from '../../data/repo.ts';
 import type { Bag, Cents, Grams, Order, OrderItem, Person, Settings } from '../../types.ts';
 import { MAX_ORDER_VIEWERS, viewerLimitMessage } from '../access/grants.ts';
 import { paymentLimitMessage, MAX_ORDER_PAYMENTS } from '../settle/paymentLimit.ts';
-import { monthKeyOf } from '../dates/index.ts';
+import { isDateKey } from '../dates/index.ts';
+import { orderPurchasedMonth, orderSeller } from '../orders/status.ts';
 import { bagPath } from '../writes/paths.ts';
+import { deleteField } from '../writes/ops.ts';
 import { largestRemainder } from './largestRemainder.ts';
 
 export class SplitError extends Error {
@@ -108,6 +110,15 @@ function checkCents(amount: number, label: string): void {
 }
 
 export function validateOrder(order: Order): void {
+  if (order.seller !== undefined && typeof order.seller !== 'string') {
+    throw new SplitError('Seller must be text');
+  }
+  if (order.status !== undefined && order.status !== 'ordered' && order.status !== 'received') {
+    throw new SplitError('Order status must be ordered or received');
+  }
+  if (order.receivedOn !== undefined && !isDateKey(order.receivedOn)) {
+    throw new SplitError('Received date must be a valid date');
+  }
   if (!Number.isFinite(order.fxRate) || order.fxRate <= 0) {
     throw new SplitError('Exchange rate must be finite and greater than 0');
   }
@@ -226,9 +237,9 @@ export function myBags(
       id: opts.newBagId(item.id),
       roaster: item.roaster,
       name: item.name,
-      distributor: order.title,
+      distributor: orderSeller(order),
       roastDate: null,
-      purchased: monthKeyOf(order.date),
+      purchased: orderPurchasedMonth(order),
       grams,
       costCents: cents + extras[index],
       consumedG: 0,
@@ -236,6 +247,7 @@ export function myBags(
       note: '',
       orderRef: { orderId: order.id, itemId: item.id },
       archived: false,
+      ...(order.status === 'ordered' ? { inTransit: true as const } : {}),
     };
   });
 }
@@ -309,7 +321,7 @@ export function saveOrderOps(
     newBagId: (itemId) => existing.get(itemId)?.id ?? opts.newBagId(itemId),
   });
   for (const bag of bags) {
-    const { id, grams, costCents, orderRef, name, roaster } = bag;
+    const { id, grams, costCents, orderRef, name, roaster, distributor, purchased } = bag;
     const path = bagPath(uid, id);
     const previous = existing.get(orderRef.itemId);
     if (!previous) {
@@ -323,7 +335,12 @@ export function saveOrderOps(
     if (tenths(grams) < tenths(reserved)) {
       throw new SplitError(name + ' has already had more coffee used or frozen');
     }
-    ops.push({ kind: 'update', path, fields: { grams, costCents, orderRef, name, roaster } });
+    const fields: Record<string, unknown> = { grams, costCents, orderRef, name, roaster };
+    if (previous.distributor !== distributor) fields.distributor = distributor;
+    if (previous.purchased !== purchased) fields.purchased = purchased;
+    if (bag.inTransit === true && previous.inTransit !== true) fields.inTransit = true;
+    if (bag.inTransit !== true && previous.inTransit === true) fields.inTransit = deleteField();
+    ops.push({ kind: 'update', path, fields });
     existing.delete(orderRef.itemId);
   }
   for (const bag of existing.values()) {

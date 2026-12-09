@@ -96,6 +96,7 @@ export function planToOrder({ coffees, people }: Plan, opts: PlanOrderOptions): 
   return {
     id: opts.id,
     title: opts.title,
+    status: 'ordered',
     date: opts.date,
     ownerUid: opts.ownerUid,
     viewerUids: [],

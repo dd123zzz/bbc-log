@@ -475,3 +475,120 @@ it('rejects duplicate existing bags for one order item', () => {
     }),
   ).toThrow(SplitError);
 });
+
+describe('sellers and order status', () => {
+  const newBagId = (id: string) => 'bag-' + id;
+  const nowIso = '2026-12-04T12:00:00Z';
+  const xPath = 'users/u/bags/bag-X';
+  const yPath = 'users/u/bags/bag-Y';
+  const ordered: Order = { ...order1, seller: 'Roastful', status: 'ordered' };
+
+  it('saves Order 1 as Ordered with two in-transit bags from the seller', () => {
+    const ops = saveOrderOps('u', ordered, 'A', { newBagId, existingBags: [] });
+    expect(ops).toHaveLength(3);
+    const [x, y] = ops.slice(1).map((op) => (op.kind === 'set' ? op.data : null) as unknown as Bag);
+    expect(x).toMatchObject({ distributor: 'Roastful', inTransit: true, costCents: 1100 });
+    expect(y).toMatchObject({ distributor: 'Roastful', inTransit: true, costCents: 1268 });
+    expect(x.purchased).toBe('2026-12');
+  });
+
+  it('uses the title as the distributor without a seller, and ignores a blank seller', () => {
+    for (const seller of [undefined, '', '  ']) {
+      const bags = myBags({ ...order1, seller }, 'A', { newBagId });
+      expect(bags.map((bag) => bag.distributor)).toEqual([order1.title, order1.title]);
+      expect(bags.some((bag) => 'inTransit' in bag)).toBe(false);
+    }
+    expect(myBags({ ...order1, seller: ' Roastful ' }, 'A', { newBagId })[0].distributor).toBe(
+      'Roastful',
+    );
+  });
+
+  it('counts a received order in the month it was received', () => {
+    const received: Order = { ...order1, status: 'received', receivedOn: '2027-01-03' };
+    const bags = myBags(received, 'A', { newBagId });
+    expect(bags.map((bag) => bag.purchased)).toEqual(['2027-01', '2027-01']);
+    expect(bags.some((bag) => 'inTransit' in bag)).toBe(false);
+  });
+
+  it('rejects a malformed seller, status, or received date', () => {
+    expect(() => validateOrder({ ...order1, seller: 5 as unknown as string })).toThrow(SplitError);
+    expect(() => validateOrder({ ...order1, status: 'lost' as unknown as 'ordered' })).toThrow(
+      SplitError,
+    );
+    expect(() => validateOrder({ ...order1, receivedOn: '2027-02-30' })).toThrow(SplitError);
+  });
+
+  it('keeps roast date, peak fields, note, and usage when re-saved, and keeps transit state', () => {
+    const created = applyOps(
+      new Map(),
+      saveOrderOps('u', ordered, 'A', { newBagId, existingBags: [] }),
+      nowIso,
+    );
+    const edited = applyOps(
+      created,
+      [
+        {
+          kind: 'update',
+          path: xPath,
+          fields: { roastDate: '2026-12-01', peakFromDays: 5, pastPeakFromDays: 20, note: 'Nice' },
+        },
+      ],
+      nowIso,
+    );
+    const existingBags = [edited.get(xPath), edited.get(yPath)] as unknown as Bag[];
+    const ops = saveOrderOps('u', ordered, 'A', { newBagId, existingBags });
+    // Nothing about distributor, purchased, or transit changed, so only order-derived fields write.
+    expect(ops[1]).toEqual({
+      kind: 'update',
+      path: xPath,
+      fields: {
+        grams: 25,
+        costCents: 1100,
+        orderRef: { orderId: 'order-1', itemId: 'X' },
+        name: x.name,
+        roaster: x.roaster,
+      },
+    });
+    expect(applyOps(edited, ops, nowIso).get(xPath)).toMatchObject({
+      roastDate: '2026-12-01',
+      peakFromDays: 5,
+      pastPeakFromDays: 20,
+      note: 'Nice',
+      inTransit: true,
+      distributor: 'Roastful',
+    });
+  });
+
+  it('moves bags in and out of transit and follows the seller when the status is re-saved', () => {
+    const created = applyOps(
+      new Map(),
+      saveOrderOps('u', ordered, 'A', { newBagId, existingBags: [] }),
+      nowIso,
+    );
+    const bagsOf = (store: typeof created) =>
+      [store.get(xPath), store.get(yPath)] as unknown as Bag[];
+    const received: Order = {
+      ...ordered,
+      seller: 'Other',
+      status: 'received',
+      receivedOn: '2027-01-03',
+    };
+    const afterReceive = applyOps(
+      created,
+      saveOrderOps('u', received, 'A', { newBagId, existingBags: bagsOf(created) }),
+      nowIso,
+    );
+    for (const bag of bagsOf(afterReceive)) {
+      expect(bag).not.toHaveProperty('inTransit');
+      expect(bag).toMatchObject({ purchased: '2027-01', distributor: 'Other' });
+    }
+    const afterOrdered = applyOps(
+      afterReceive,
+      saveOrderOps('u', ordered, 'A', { newBagId, existingBags: bagsOf(afterReceive) }),
+      nowIso,
+    );
+    for (const bag of bagsOf(afterOrdered)) {
+      expect(bag).toMatchObject({ inTransit: true, purchased: '2026-12', distributor: 'Roastful' });
+    }
+  });
+});

@@ -89,6 +89,7 @@ describe('planner', () => {
     expect(order).toEqual({
       id: 'planned',
       title: 'Planned order',
+      status: 'ordered',
       date: '2026-12-04',
       ownerUid: 'u',
       viewerUids: [],

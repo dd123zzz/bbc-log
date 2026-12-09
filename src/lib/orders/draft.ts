@@ -61,8 +61,11 @@ export function draftEqualAlloc(item: DraftItem, participants: string[]): Record
 
 export function orderFromDraft(draft: OrderDraft): Order {
   const currency = draft.currency.trim().toUpperCase();
+  const { seller: rawSeller, ...rest } = draft;
+  const seller = typeof rawSeller === 'string' ? rawSeller.trim() : undefined;
   return {
-    ...draft,
+    ...rest,
+    ...(seller ? { seller } : {}),
     title: draft.title.trim(),
     currency,
     fxRate: currency === 'USD' ? 1 : numberFrom(draft.fxRate),
