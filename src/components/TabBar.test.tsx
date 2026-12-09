@@ -50,6 +50,10 @@ describe('TabBar highlight mapping', () => {
     expect(current([{ pathname: '/bag/x', state: { from: 'freezer' } }])).toBe('Freezer');
   });
 
+  it('highlights Orders on a bag page opened from its order', () => {
+    expect(current([{ pathname: '/bag/x', state: { from: 'orders' } }])).toBe('Orders');
+  });
+
   it('highlights Orders on /balances and Settings on /import', () => {
     expect(current(['/balances'])).toBe('Orders');
     cleanup();

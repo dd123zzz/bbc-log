@@ -227,14 +227,6 @@ textarea.field__input {
   font-weight: 600;
 }
 
-.bag-summary__transit {
-  margin: 0;
-  font-size: var(--fs-footnote);
-  line-height: var(--lh-footnote);
-  font-weight: 600;
-  color: var(--text-2);
-}
-
 .bag-summary__note {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

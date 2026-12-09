@@ -10,7 +10,7 @@ import {
   RoastAgeChip,
   Sheet,
 } from '../components/index.ts';
-import { openedFromFreezer } from '../components/navOrigin.ts';
+import { openedFromFreezer, openedFromOrders } from '../components/navOrigin.ts';
 import { useBags, useLogs } from '../hooks/useBags.ts';
 import { useOrder } from '../hooks/useOrders.ts';
 import { useUsage } from '../hooks/useUsage.ts';
@@ -43,14 +43,19 @@ function describe(e: LogEntry): string {
 
 export default function BagView() {
   const { id = '' } = useParams();
-  const fromFreezer = openedFromFreezer(useLocation().state);
-  const back = fromFreezer
-    ? { to: '/freezer', label: '‹ Freezer' }
-    : { to: '/shelf', label: '‹ Shelf' };
+  const { state } = useLocation();
   const { bags, loading } = useBags();
   const { months, loading: logsLoading } = useLogs();
   const { today, apply } = useUsage({ append: false });
   const bag = bags.find((b) => b.id === id);
+  // A bag still on the way isn't on the Shelf, so its way back is the order it belongs to.
+  const orderId = bag?.orderRef?.orderId;
+  const back =
+    orderId !== undefined && (bag?.inTransit === true || openedFromOrders(state))
+      ? { to: '/orders/' + orderId, label: '‹ Order' }
+      : openedFromFreezer(state)
+        ? { to: '/freezer', label: '‹ Freezer' }
+        : { to: '/shelf', label: '‹ Shelf' };
   const { data: order } = useOrder(bag?.orderRef?.orderId);
   const [sheet, setSheet] = useState<'brew' | 'correct' | 'freeze' | 'edit' | 'roastDate' | null>(
     null,
@@ -145,14 +150,23 @@ export default function BagView() {
             <dt>Left</dt>
             <dd>{formatGrams(left)}</dd>
           </div>
-          <div>
-            <dt>Shelf</dt>
-            <dd>{formatGrams(shelfG(bag))}</dd>
-          </div>
-          <div>
-            <dt>Frozen</dt>
-            <dd>{formatGrams(frozenG(bag))}</dd>
-          </div>
+          {bag.inTransit ? (
+            <div>
+              <dt>Status</dt>
+              <dd>On the way</dd>
+            </div>
+          ) : (
+            <>
+              <div>
+                <dt>Shelf</dt>
+                <dd>{formatGrams(shelfG(bag))}</dd>
+              </div>
+              <div>
+                <dt>Frozen</dt>
+                <dd>{formatGrams(frozenG(bag))}</dd>
+              </div>
+            </>
+          )}
           <div>
             <dt>Cost</dt>
             <dd>
@@ -180,9 +194,7 @@ export default function BagView() {
             </>
           )}
         </div>
-        {bag.inTransit ? (
-          <p className="bag-summary__transit">On the way</p>
-        ) : (
+        {!bag.inTransit && (
           <div className="actions">
             <Button onClick={() => setSheet('brew')}>Log brew</Button>
             <Button variant="secondary" onClick={() => setSheet('correct')}>

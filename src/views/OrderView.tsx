@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Button, Card, LargeTitle, ListGroup, ListRow } from '../components/index.ts';
+import { FROM_ORDERS } from '../components/navOrigin.ts';
 import { useRepo } from '../data/RepoProvider.tsx';
 import { useBags, useUid } from '../hooks/useBags.ts';
 import { useOrder } from '../hooks/useOrders.ts';
@@ -213,6 +214,7 @@ function OrderDetail({ id }: { id: string | undefined }) {
                       detail={bag.inTransit ? 'On the way' : undefined}
                       trailing={formatGrams(currentG(bag))}
                       to={'/bag/' + bag.id}
+                      linkState={FROM_ORDERS}
                     />
                   ))}
                 </ListGroup>

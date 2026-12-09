@@ -373,3 +373,45 @@ it('clears the undo error when navigating straight to another order', async () =
   expect(screen.queryByRole('alert')).toBeNull();
   expect(screen.getByRole('button', { name: 'Mark as not received' })).toBeTruthy();
 });
+
+const currentTab = () =>
+  screen.getByRole('navigation', { name: 'Main' }).querySelector('[aria-current="page"]')
+    ?.textContent;
+
+it('opens an in-transit bag from its order with an Order back link and the Orders tab', async () => {
+  const repo = await seeded(order());
+  renderAt(repo, '/orders/order-1');
+  const bags = await screen.findByRole('list', { name: 'My bags' });
+  fireEvent.click(within(bags).getByRole('link'));
+  const back = await screen.findByRole('link', { name: '‹ Order' });
+  expect(back.getAttribute('href')).toBe('#/orders/order-1');
+  expect(currentTab()).toBe('Orders');
+  const stats = screen.getByText('Left').closest('dl') as HTMLElement;
+  expect(within(stats).getByText('On the way')).toBeTruthy();
+  expect(within(stats).getByText('Cost')).toBeTruthy();
+  expect(within(stats).queryByText('Shelf')).toBeNull();
+  expect(within(stats).queryByText('Frozen')).toBeNull();
+  expect(screen.queryByRole('link', { name: '‹ Shelf' })).toBeNull();
+  fireEvent.click(back);
+  expect(await screen.findByRole('list', { name: 'My bags' })).toBeTruthy();
+});
+
+it('reaches an in-transit bag opened directly with an Order back link', async () => {
+  const repo = await seeded(order());
+  renderAt(repo, '/bag/bag-order-1');
+  const back = await screen.findByRole('link', { name: '‹ Order' });
+  expect(back.getAttribute('href')).toBe('#/orders/order-1');
+});
+
+it('keeps a received bag opened from its order on the Orders tab with Shelf stats', async () => {
+  const repo = await seeded(order({ status: 'received', receivedOn: '2026-12-08' }));
+  renderAt(repo, '/orders/order-1');
+  fireEvent.click(within(await screen.findByRole('list', { name: 'My bags' })).getByRole('link'));
+  expect((await screen.findByRole('link', { name: '‹ Order' })).getAttribute('href')).toBe(
+    '#/orders/order-1',
+  );
+  expect(currentTab()).toBe('Orders');
+  const stats = screen.getByText('Left').closest('dl') as HTMLElement;
+  expect(within(stats).getByText('Shelf')).toBeTruthy();
+  expect(screen.queryByText('On the way')).toBeNull();
+});
