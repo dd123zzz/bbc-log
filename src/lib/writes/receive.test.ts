@@ -237,6 +237,14 @@ describe('unreceiveOrderOps', () => {
     expect(() => unreceiveOrderOps('u', order, bags)).toThrow(ReceiveError);
   });
 
+  it('is rejected for an order received before receiving existed (no received date)', () => {
+    const { order, bags } = received();
+    const legacy: Order = { ...order };
+    delete legacy.status;
+    delete legacy.receivedOn;
+    expect(() => unreceiveOrderOps('u', legacy, bags)).toThrow(ReceiveError);
+  });
+
   it('is rejected for an order that is not received', () => {
     const { bags } = ordered();
     expect(() => unreceiveOrderOps('u', order1, bags)).toThrow(ReceiveError);

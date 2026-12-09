@@ -108,6 +108,8 @@ export function unreceiveOrderOps(
   opts?: AccessOpts,
 ): WriteOp[] {
   if (!isReceived(order)) throw new ReceiveError('This order is not received');
+  // Orders from before Stage 8 have no received date. Undoing would move their bags' spend month.
+  if (!order.receivedOn) throw new ReceiveError('This order has no received date to undo');
   const mine = orderBags(order, bags);
   if (mine.some(isUsed)) {
     throw new ReceiveError('A bag from this order has already been used or frozen');

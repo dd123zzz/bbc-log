@@ -344,3 +344,12 @@ it('removes a prefilled roast date and peak field that were cleared, and leaves 
   expect(saved.roastDate).toBeNull();
   expect(saved.peakFromDays).toBeUndefined();
 });
+
+it('offers no way to undo receiving for an order from before receiving existed', async () => {
+  const repo = await seeded(legacy({ id: 'order-2', title: 'Old order', date: '2026-11-01' }));
+  renderAt(repo, '/orders/order-2');
+  expect(await screen.findByText('Received')).toBeTruthy();
+  expect(screen.getByRole('list', { name: 'My bags' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Mark as not received' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Mark received' })).toBeNull();
+});

@@ -124,13 +124,17 @@ export default function OrderView() {
           {editable && (
             <div className="order-actions">
               {isReceived(order) ? (
-                <Button
-                  variant="secondary"
-                  disabled={undoing || !bagsReady}
-                  onClick={() => void unreceive(order)}
-                >
-                  Mark as not received
-                </Button>
+                // Orders saved before receiving existed have no date to undo, and moving their
+                // bags back to the order's month could silently change which month they spend in.
+                order.receivedOn && (
+                  <Button
+                    variant="secondary"
+                    disabled={undoing || !bagsReady}
+                    onClick={() => void unreceive(order)}
+                  >
+                    Mark as not received
+                  </Button>
+                )
               ) : (
                 <Button
                   disabled={!bagsReady}
