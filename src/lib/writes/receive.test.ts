@@ -23,6 +23,7 @@ const y = {
   unitPrice: 30,
 };
 const people = ['A', 'B', 'C', 'D'];
+/** The canonical Order 1 from `splits.test.ts` (PLAN Stage 8), saved as Ordered by Roastful. */
 const order1: Order = {
   id: 'order-1',
   ownerUid: 'u',
@@ -71,6 +72,18 @@ describe('receiveOrderOps', () => {
       expect(after.get(path)).toMatchObject({ purchased: '2027-01' });
       expect(after.get(path)).not.toHaveProperty('inTransit');
     }
+  });
+
+  it('receives Order 1 into my 2 bags at $11.00 and $12.68, purchased 2027-01', () => {
+    const { store, bags } = ordered();
+    expect(bags).toHaveLength(2);
+    const after = applyOps(
+      store,
+      receiveOrderOps('u', order1, bags, { receivedOn: '2027-01-03' }),
+      nowIso,
+    );
+    expect(after.get(xPath)).toMatchObject({ grams: 25, costCents: 1100, purchased: '2027-01' });
+    expect(after.get(yPath)).toMatchObject({ grams: 66.7, costCents: 1268, purchased: '2027-01' });
   });
 
   it('bumps the edit revision so the rules accept the order update', () => {
