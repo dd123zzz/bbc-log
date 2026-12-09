@@ -2,16 +2,18 @@
 // savePeopleOps (including People setup) | users/{uid} | directory, v | owner + current directory revision
 // saveThemeOps | users/{uid} | theme, v | owner + validSettings
 // importBatches | users/{uid}/bags/{bagId} | full Bag, including optional seq | owner + validBag (id == bagId)
-// editBag | users/{uid}/bags/{bagId} | roastDate, note | owner + validBag (id == bagId)
+// editBag | users/{uid}/bags/{bagId} | roastDate, note, peakFromDays, pastPeakFromDays | owner + validBag (id == bagId)
 // logBrew | users/{uid}/bags/{bagId} | consumedG or portions.{id}.consumedG, lastDoseG | owner + validBag (id == bagId)
 // correctWeight | users/{uid}/bags/{bagId} | consumedG or portions.{id}.consumedG | owner + validBag (id == bagId)
 // freeze | users/{uid}/bags/{bagId} | portions.{id} | owner + validBag (id == bagId)
 // deleteEntry | users/{uid}/bags/{bagId} | consumedG, portions.{id}.consumedG or delete portions.{id} | owner + validBag (id == bagId)
 // logBrew, correctWeight, freeze, deleteEntry | users/{uid}/logs/{month} | entries, v | owner + validMonthLog
 // saveOrderOps | orders/{id} | full Order | owner + valid shape, current access revision and next edit revision
-// saveOrderOps | users/{uid}/bags/{bagId} | full Bag on create, grams/costCents/orderRef/name/roaster on update | owner + validBag (id == bagId)
+// saveOrderOps | users/{uid}/bags/{bagId} | full Bag on create (inTransit while Ordered), grams/costCents/orderRef/name/roaster plus distributor/purchased/inTransit when changed on update | owner + validBag (id == bagId)
 // saveOrderOps | users/{uid}/bags/{bagId} | delete removed order bag | owner delete
 // saveFirstPlannedOrderOps | same paths and fields as savePeopleOps + saveOrderOps | same conditions in one batch
+// receiveOrderOps, unreceiveOrderOps | orders/{id} | status, receivedOn, editRevision, accessRevision | owner + valid shape, current access revision and next edit revision
+// receiveOrderOps, unreceiveOrderOps | users/{uid}/bags/{bagId} | inTransit, purchased, plus roastDate/peakFromDays/pastPeakFromDays on receive | owner + validBag (id == bagId)
 // recordPaymentOps, deletePaymentOps, settlePairOps | orders/{id} | payments | owner + validOrder (id == doc id), ownerUid fixed
 // createInviteOps | invites/{code} | full open Invite, no claim fields | owner + validInvite (code == doc id)
 // claimInviteOps | invites/{code} | status, claimedUid, claimedEmail, claimVersion | non-owner claims with their account UID and token email
@@ -113,7 +115,8 @@ service cloud.firestore {
     function validBag(bagId, d) {
       return d.keys().hasOnly([
         'id', 'seq', 'roaster', 'name', 'distributor', 'roastDate', 'purchased',
-        'grams', 'costCents', 'consumedG', 'portions', 'note', 'orderRef', 'archived', 'lastDoseG'
+        'grams', 'costCents', 'consumedG', 'portions', 'note', 'orderRef', 'archived', 'lastDoseG',
+        'inTransit', 'peakFromDays', 'pastPeakFromDays'
       ])
         && d.id == bagId && d.roaster is string && d.name is string
         && d.distributor is string && d.purchased is string
@@ -124,7 +127,10 @@ service cloud.firestore {
         && d.note is string && d.archived is bool
         && (!('seq' in d) || d.seq is int)
         && (!('orderRef' in d) || validOrderRef(d.orderRef))
-        && (!('lastDoseG' in d) || d.lastDoseG is number);
+        && (!('lastDoseG' in d) || d.lastDoseG is number)
+        && (!('inTransit' in d) || d.inTransit == true)
+        && (!('peakFromDays' in d) || (d.peakFromDays is int && d.peakFromDays >= 0))
+        && (!('pastPeakFromDays' in d) || (d.pastPeakFromDays is int && d.pastPeakFromDays >= 0));
     }
 
     function validMonthLog(month, d) {
@@ -157,7 +163,7 @@ service cloud.firestore {
       return d.keys().hasOnly([
         'id', 'ownerUid', 'viewerUids', 'viewerEmails', 'title', 'date', 'currency', 'fxRate', 'tariffPct',
         'items', 'extras', 'participants', 'people', 'alloc', 'payments', 'v',
-        'viewerGrants', 'accessRevision', 'editRevision'
+        'viewerGrants', 'accessRevision', 'editRevision', 'seller', 'status', 'receivedOn'
       ])
         && d.id == id && d.ownerUid is string
         && (('viewerUids' in d) ? (validViewerUids(d.viewerUids) && distinct(d.viewerUids))
@@ -169,6 +175,9 @@ service cloud.firestore {
         && d.items is list && d.extras is list && d.participants is list
         && (!('people' in d) || d.people is map) && d.alloc is map
         && d.payments is list && d.payments.size() <= 500
+        && (!('seller' in d) || d.seller is string)
+        && (!('status' in d) || d.status in ['ordered', 'received'])
+        && (!('receivedOn' in d) || d.receivedOn is string)
         && d.v == 1;
     }
 

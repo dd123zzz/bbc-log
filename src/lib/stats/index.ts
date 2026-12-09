@@ -1,6 +1,6 @@
 import type { Bag, Cents, DateKey, MonthKey } from '../../types.ts';
 import { addMonths, monthKeyOf } from '../dates/index.ts';
-import { clamp0, frozenG, shelfG } from '../inventory/index.ts';
+import { clamp0, frozenG, isOnHand, shelfG } from '../inventory/index.ts';
 
 const r1 = (x: number): number => Math.round(x * 10) / 10;
 
@@ -8,12 +8,16 @@ export function canonicalName(s: string): string {
   return s.trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
-/** Archived bags are excluded from stock. Each bag's shelf/frozen is clamped at 0. */
+/**
+ * Archived bags are excluded from stock. Each bag's shelf/frozen is clamped at 0. Bags still in
+ * transit (their order is Ordered) are left out of stock and of every spend figure below; they
+ * count toward spend in the month they are received.
+ */
 export function stockOnHand(bags: Bag[]): { shelfG: number; frozenG: number; totalG: number } {
   let s = 0;
   let f = 0;
   for (const b of bags) {
-    if (b.archived) continue;
+    if (b.archived || !isOnHand(b)) continue;
     s += clamp0(shelfG(b));
     f += clamp0(frozenG(b));
   }
@@ -22,13 +26,13 @@ export function stockOnHand(bags: Bag[]): { shelfG: number; frozenG: number; tot
 
 /** Includes archived bags. */
 export function totalSpendCents(bags: Bag[]): Cents {
-  return bags.reduce((a, b) => a + b.costCents, 0);
+  return bags.reduce((a, b) => (isOnHand(b) ? a + b.costCents : a), 0);
 }
 
 /** Includes archived bags. */
 export function spendByMonth(bags: Bag[]): Record<MonthKey, Cents> {
   const out: Record<MonthKey, Cents> = {};
-  for (const b of bags) out[b.purchased] = (out[b.purchased] ?? 0) + b.costCents;
+  for (const b of bags) if (isOnHand(b)) out[b.purchased] = (out[b.purchased] ?? 0) + b.costCents;
   return out;
 }
 
@@ -45,7 +49,9 @@ export function rollingAverageCents(bags: Bag[], today: DateKey, months: number)
   const end = monthKeyOf(today);
   const start = addMonths(end, -(months - 1));
   let sum = 0;
-  for (const b of bags) if (b.purchased >= start && b.purchased <= end) sum += b.costCents;
+  for (const b of bags) {
+    if (isOnHand(b) && b.purchased >= start && b.purchased <= end) sum += b.costCents;
+  }
   return Math.round(sum / months);
 }
 
@@ -73,7 +79,7 @@ export function groupByName<T>(
 
 function spendByName(bags: Bag[], nameOf: (bag: Bag) => string): NameSpend[] {
   const out: NameSpend[] = [];
-  for (const [key, g] of groupByName(bags, nameOf)) {
+  for (const [key, g] of groupByName(bags.filter(isOnHand), nameOf)) {
     out.push({ name: g.name, key, bags: g.items.length, cents: totalSpendCents(g.items) });
   }
   return out.sort((a, b) => b.cents - a.cents || a.name.localeCompare(b.name));

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import {
   Button,
   Card,
@@ -10,6 +10,7 @@ import {
   RoastAgeChip,
   Sheet,
 } from '../components/index.ts';
+import { openedFromFreezer, openedFromOrders } from '../components/navOrigin.ts';
 import { useBags, useLogs } from '../hooks/useBags.ts';
 import { useOrder } from '../hooks/useOrders.ts';
 import { useUsage } from '../hooks/useUsage.ts';
@@ -42,10 +43,19 @@ function describe(e: LogEntry): string {
 
 export default function BagView() {
   const { id = '' } = useParams();
+  const { state } = useLocation();
   const { bags, loading } = useBags();
   const { months, loading: logsLoading } = useLogs();
   const { today, apply } = useUsage({ append: false });
   const bag = bags.find((b) => b.id === id);
+  // A bag still on the way isn't on the Shelf, so its way back is the order it belongs to.
+  const orderId = bag?.orderRef?.orderId;
+  const back =
+    orderId !== undefined && (bag?.inTransit === true || openedFromOrders(state))
+      ? { to: '/orders/' + orderId, label: '‹ Order' }
+      : openedFromFreezer(state)
+        ? { to: '/freezer', label: '‹ Freezer' }
+        : { to: '/shelf', label: '‹ Shelf' };
   const { data: order } = useOrder(bag?.orderRef?.orderId);
   const [sheet, setSheet] = useState<'brew' | 'correct' | 'freeze' | 'edit' | 'roastDate' | null>(
     null,
@@ -83,8 +93,8 @@ export default function BagView() {
   if (!bag) {
     return (
       <>
-        <Link to="/shelf" className="back-link">
-          ‹ Shelf
+        <Link to={back.to} className="back-link">
+          {back.label}
         </Link>
         <LargeTitle title="Bag" />
         <p className="empty">{loading ? 'Loading…' : 'Bag not found.'}</p>
@@ -115,8 +125,8 @@ export default function BagView() {
 
   return (
     <>
-      <Link to="/shelf" className="back-link">
-        ‹ Shelf
+      <Link to={back.to} className="back-link">
+        {back.label}
       </Link>
       <LargeTitle title={bagLabel(bag)}>
         <Button variant="secondary" onClick={() => setSheet('edit')}>
@@ -140,14 +150,23 @@ export default function BagView() {
             <dt>Left</dt>
             <dd>{formatGrams(left)}</dd>
           </div>
-          <div>
-            <dt>Shelf</dt>
-            <dd>{formatGrams(shelfG(bag))}</dd>
-          </div>
-          <div>
-            <dt>Frozen</dt>
-            <dd>{formatGrams(frozenG(bag))}</dd>
-          </div>
+          {bag.inTransit ? (
+            <div>
+              <dt>Status</dt>
+              <dd>On the way</dd>
+            </div>
+          ) : (
+            <>
+              <div>
+                <dt>Shelf</dt>
+                <dd>{formatGrams(shelfG(bag))}</dd>
+              </div>
+              <div>
+                <dt>Frozen</dt>
+                <dd>{formatGrams(frozenG(bag))}</dd>
+              </div>
+            </>
+          )}
           <div>
             <dt>Cost</dt>
             <dd>
@@ -165,7 +184,7 @@ export default function BagView() {
         </dl>
         {bag.note && <p className="bag-summary__note">{bag.note}</p>}
         <div ref={roastRowRef} tabIndex={-1} className="roast-row">
-          <RoastAgeChip days={roastAgeDays(bag, today)} />
+          <RoastAgeChip days={roastAgeDays(bag, today)} peakWindow={bag} />
           {bag.roastDate === null && (
             <>
               <span className="roast-row__date">Roast date: not set</span>
@@ -175,15 +194,17 @@ export default function BagView() {
             </>
           )}
         </div>
-        <div className="actions">
-          <Button onClick={() => setSheet('brew')}>Log brew</Button>
-          <Button variant="secondary" onClick={() => setSheet('correct')}>
-            Correct
-          </Button>
-          <Button variant="secondary" onClick={() => setSheet('freeze')}>
-            Freeze
-          </Button>
-        </div>
+        {!bag.inTransit && (
+          <div className="actions">
+            <Button onClick={() => setSheet('brew')}>Log brew</Button>
+            <Button variant="secondary" onClick={() => setSheet('correct')}>
+              Correct
+            </Button>
+            <Button variant="secondary" onClick={() => setSheet('freeze')}>
+              Freeze
+            </Button>
+          </div>
+        )}
       </Card>
 
       {portions.length > 0 && (

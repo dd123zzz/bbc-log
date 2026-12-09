@@ -216,6 +216,75 @@ Write builders live in `src/lib/writes/usage.ts`. Firestore version and rules co
 - Top roaster by spend: **TPC, $161.57**.
 - Shelf/frozen split after the Stage 2 replay script.
 
+### Stage 8: Sellers, receiving, and per-bag peak windows
+
+Decisions (user, 2026-12-09):
+
+| Topic | Decision |
+|---|---|
+| Seller | Orders keep their **title** and gain a **Seller** field (a shop or a method, e.g. "Reddit group buy"). Bags take their seller (`distributor`) from it. Orders saved before this stage fall back to their title. |
+| Order status | **Ordered** or **Received**, for the **whole order**. New orders start as Ordered. Orders saved before this stage count as Received. |
+| In-transit coffee | Only received coffee is on the Shelf. Bags from an Ordered order are left out of the Shelf, the Freezer, the brew picker, stock on hand, "Oldest open bags", and **spend**. They count toward spend in the **month they were received**. Balances and payments ignore status. |
+| Peak window | Each bag has two optional, hand-entered fields: **peak starts on day** and **past peak starts on day**. A bag with neither shows only "N days off roast", with no band label or dot. |
+| Shelf order | Active bags are listed **oldest roast first**, with undated bags last. Finished bags stay newest first. |
+| Tab highlight | A bag's page highlights the tab it was opened from (Freezer or Shelf). Opened any other way, it highlights Shelf. Tapping the highlighted tab goes back to its list. |
+| Tappable rows | Every row that links or acts shows a `›` chevron, app-wide. |
+
+**Data model** (all new fields optional, so existing documents stay valid without a migration):
+- Order: `seller?: string` (missing means use `title`), `status?: 'ordered' | 'received'` (missing means received), `receivedOn?: DateKey`.
+- Bag:
+  - `inTransit?: true`. Missing means the bag is on hand. It's copied onto the bag so the Shelf never has to load orders, and it's always changed in the same batch as the order's status.
+  - `peakFromDays?: number` and `pastPeakFromDays?: number`. Whole numbers from 0; if both are set, peak must come first.
+  - `purchased` is the month of `receivedOn` when the order was received in this stage, otherwise the order's month.
+- `firestore.rules` accepts and type-checks the new fields. **The user deploys the updated rules** with or before this release.
+
+**Behavior:**
+- **Order editor:** a Seller field. Saving an Ordered order writes your bags with `inTransit: true`.
+- **Re-saving an order** keeps each bag's usage, roast date, note, peak fields, and transit state.
+- **Planner:** "Continue to order" makes an Ordered order.
+- **Orders list:** each row reads "Seller · date · N items" and shows an **Ordered** or **Received** label in text. Shared orders show the same label.
+- **Order detail:** shows the status, and "Received Dec 9" once received.
+  - The owner gets **Mark received**. It opens a sheet with the received date (default today) and, for each of your bags, its roast date and both peak days, all optional.
+  - Saving the sheet is **one batch**: it updates the order, clears `inTransit`, sets `purchased`, and writes whichever bag fields were entered.
+  - **Mark as not received** reverses it in one batch, but only while none of the order's bags have any usage.
+- **Bag page:** Edit bag gets both peak fields. A bag still in transit shows "On the way" in place of its Shelf and Frozen stats, and has no brew, correct, or freeze actions (the usage builders also reject it). The back link names where the bag was opened from: Shelf, Freezer, or its order. A bag opened from its order highlights Orders.
+- **Age bands:**
+  - Before peak starts: Resting.
+  - From the day peak starts: Peak.
+  - From the day past peak starts: Past peak.
+  - With only one field set, only the bands it defines apply. Outside them, the label is just the days.
+  - Freezer labels use the bag's window with the age at freezing.
+- **Settings:** People and Import show the chevron like every other tappable row. The manual `›` on Stats' "View balances" row is removed so it doesn't appear twice. The Orders balance card isn't a list row, so it keeps its own `›`.
+- **Tab bar:** `/bag/:id` highlights Shelf, or Freezer when opened from the Freezer (passed in router location state). `/balances` highlights Orders, and `/import` highlights Settings.
+
+**Build split** (paths don't overlap, and each builder commits only its own):
+1. **Contracts and logic first:** `src/types.ts`, `src/lib/**` (splits, shelf, stats, the new `src/lib/writes/receive.ts`), and `firestore.rules`.
+2. **Then in parallel:**
+   - **Orders UI:** the order editor, order detail, Orders list, planner hand-off, the receive sheet, and `EditBagSheet`.
+   - **Navigation UI:** `TabBar`, `ListRow` and `Card.css`, links in Freezer, Shelf, and Stats, Settings, and `BagView`.
+
+**Proof:**
+- `src/lib/splits/splits.test.ts`:
+  - Saving Order 1 as Ordered with seller "Roastful" gives **2 bags** with `distributor: 'Roastful'` and `inTransit: true`, costing **$11.00** and **$12.68** as before.
+  - An order without a seller gives bags whose distributor is its title.
+  - Re-saving keeps the roast date and peak fields.
+- `src/lib/writes/receive.test.ts`:
+  - Receiving Order 1 on 2027-01-03 is **exactly one batch** with 1 order update and 2 bag updates; the bags end up with `purchased: '2027-01'` and no `inTransit`.
+  - Undo is rejected once a bag has a brew.
+  - Receiving an order that's already received is rejected and produces no batch.
+- `src/lib/shelf/shelf.test.ts`:
+  - The Shelf hides in-transit bags.
+  - Sort: roasts 11-01, 10-15, none, 11-20 list as **10-15, 11-01, 11-20, none**.
+  - With peak from day **5** and past peak from day **20**: day 4 is Resting, days 5 and 19 are Peak, day 20 is Past peak, and a bag frozen at 12 days reads "Peak · frozen at 12 days".
+  - With no fields set, day 44 reads "44 days off roast" with no band.
+- `src/lib/stats/stats.test.ts`: an in-transit $40 bag adds **$0** to spend and stock. Once received in January, it adds **$40.00** to January.
+- The Stage 1 and Stage 7 goldens are unchanged.
+- RTL tests:
+  - Tab highlight for `/bag/x` (Shelf), `/bag/x` opened from the Freezer (Freezer), `/balances` (Orders), and `/import` (Settings).
+  - Chevrons on People and Import.
+  - Mark received moves a bag onto the Shelf before the save resolves.
+- Full check run and a browser pass at 375px.
+
 ## Out of scope for v1
 
 - Retail pricing calc (loss multiplier, packaging, labor, MSRP, margin).

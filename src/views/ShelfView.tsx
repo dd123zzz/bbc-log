@@ -6,6 +6,7 @@ import { useClaimedInvites, useOwnerInvites } from '../hooks/useInvites.ts';
 import { useOrders } from '../hooks/useOrders.ts';
 import { usePeople } from '../hooks/usePeople.ts';
 import { useToday } from '../hooks/useToday.ts';
+import { isOnHand } from '../lib/inventory/index.ts';
 import { groupBags } from '../lib/shelf/index.ts';
 import { BagRow } from './BagRow.tsx';
 import { LogBrewSheet } from './sheets/LogBrewSheet.tsx';
@@ -32,6 +33,7 @@ export default function ShelfView() {
     );
   const today = useToday();
   const { active, finished } = useMemo(() => groupBags(bags), [bags]);
+  const allOnTheWay = !loading && bags.length > 0 && !bags.some(isOnHand);
   const [logging, setLogging] = useState(false);
   const [showFinished, setShowFinished] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -50,6 +52,7 @@ export default function ShelfView() {
       {!loading && bags.length === 0 && (
         <p className="empty">No bags yet. Import your inventory from Settings.</p>
       )}
+      {allOnTheWay && <p className="empty">Your coffee is on the way.</p>}
       {showJoinPrompt && (
         <p className="hint">Joining someone&apos;s ledger? Enter an invite code in Settings.</p>
       )}

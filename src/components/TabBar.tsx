@@ -1,5 +1,6 @@
-import { NavLink, useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { FreezerIcon, OrdersIcon, SettingsIcon, ShelfIcon, StatsIcon } from './icons.tsx';
+import { activeTabPath } from './navOrigin.ts';
 import './TabBar.css';
 
 const TABS = [
@@ -11,8 +12,15 @@ const TABS = [
 ];
 
 export function TabBar() {
-  const { pathname } = useLocation();
-  const index = TABS.findIndex((t) => pathname === t.to || pathname.startsWith(`${t.to}/`));
+  const { pathname, state } = useLocation();
+  // Some pages belong to a tab without living under its path (a bag, balances, import), so the
+  // highlight is mapped rather than taken from NavLink's own URL match.
+  const activePath = activeTabPath(
+    pathname,
+    state,
+    TABS.map((t) => t.to),
+  );
+  const index = TABS.findIndex((t) => t.to === activePath);
   return (
     <nav className="tabbar" aria-label="Main">
       <div className="tabbar__inner">
@@ -24,10 +32,15 @@ export function TabBar() {
           />
         )}
         {TABS.map(({ to, label, Icon }) => (
-          <NavLink key={to} to={to} className="tabbar__tab">
+          <Link
+            key={to}
+            to={to}
+            className={`tabbar__tab${to === activePath ? ' active' : ''}`}
+            aria-current={to === activePath ? 'page' : undefined}
+          >
             <Icon />
             <span className="tabbar__label">{label}</span>
-          </NavLink>
+          </Link>
         ))}
       </div>
     </nav>

@@ -37,6 +37,11 @@ export function portionAgeDays(bag: Bag, portion: Portion): number | null {
   return daysBetween(bag.roastDate, portion.frozenOn);
 }
 
+/** A bag is on hand unless its order is still Ordered. */
+export function isOnHand(bag: Pick<Bag, 'inTransit'>): boolean {
+  return bag.inTransit !== true;
+}
+
 export function isActive(bag: Bag): boolean {
   if (bag.archived) return false;
   if (shelfG(bag) > 0) return true;
@@ -45,5 +50,6 @@ export function isActive(bag: Bag): boolean {
 
 /** Portions that still hold coffee, as [id, portion] pairs. */
 export function activePortions(bag: Bag): [string, Portion][] {
+  if (!isOnHand(bag)) return [];
   return Object.entries(bag.portions).filter(([, p]) => r1(p.grams - p.consumedG) > 0);
 }

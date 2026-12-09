@@ -206,6 +206,7 @@ function Editor({
             ownerUid: uid,
             viewerUids: [],
             title: '',
+            status: 'ordered',
             date: today,
             currency: 'USD',
             fxRate: 1,
@@ -368,6 +369,12 @@ function Editor({
       <form noValidate onSubmit={(event) => void save(event)}>
         <Card className="form-card">
           <OrderInput label="Title" value={draft.title} onChange={(title) => patch({ title })} />
+          <OrderInput
+            label="Seller"
+            value={draft.seller ?? ''}
+            onChange={(seller) => patch({ seller })}
+          />
+          <p className="hint">Shop or method, e.g. Reddit group buy. Your bags take this name.</p>
           <OrderInput
             label="Date"
             type="date"

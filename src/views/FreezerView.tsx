@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Card, LargeTitle, ListGroup, ListRow, RoastAgeChip } from '../components/index.ts';
+import { FROM_FREEZER } from '../components/navOrigin.ts';
 import { useBags } from '../hooks/useBags.ts';
 import { useToday } from '../hooks/useToday.ts';
 import { formatGrams, formatRoastDate } from '../lib/format/index.ts';
@@ -58,7 +59,11 @@ export default function FreezerView() {
                     <span className="bag-row__frozen">
                       Frozen {formatRoastDate(it.portion.frozenOn, today)}
                     </span>
-                    <RoastAgeChip days={portionAgeDays(it.bag, it.portion)} variant="frozen" />
+                    <RoastAgeChip
+                      days={portionAgeDays(it.bag, it.portion)}
+                      variant="frozen"
+                      peakWindow={it.bag}
+                    />
                   </span>
                 }
                 trailing={formatGrams(
@@ -69,6 +74,7 @@ export default function FreezerView() {
                   <Link
                     className="list-row__link"
                     to={`/bag/${it.bag.id}`}
+                    state={FROM_FREEZER}
                     aria-label={`View bag ${bagLabel(it.bag)}`}
                   >
                     Bag

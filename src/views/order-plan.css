@@ -60,3 +60,8 @@
 .plan-result__next {
   grid-column: 1 / -1;
 }
+
+/* Keeps a short phrase (a date, "1 item") from breaking across lines. */
+.nowrap {
+  white-space: nowrap;
+}

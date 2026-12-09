@@ -5,6 +5,15 @@ function parseUtc(d: DateKey): number {
   return Date.UTC(y, m - 1, day);
 }
 
+/** True for a real calendar date written as YYYY-MM-DD. */
+export function isDateKey(value: unknown): value is DateKey {
+  return (
+    typeof value === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    new Date(value + 'T00:00:00Z').toJSON()?.slice(0, 10) === value
+  );
+}
+
 export function daysBetween(a: DateKey, b: DateKey): number {
   return Math.round((parseUtc(b) - parseUtc(a)) / 86_400_000);
 }

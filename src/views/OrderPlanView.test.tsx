@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import App from '../App.tsx';
 import { AuthProvider } from '../auth/AuthProvider.tsx';
 import { RepoProvider } from '../data/RepoProvider.tsx';
 import { createMemoryRepo } from '../data/memoryRepo.ts';
 import { makeUsageCtx } from '../hooks/useUsage.ts';
-import type { Order, Settings } from '../types.ts';
+import type { Bag, Order, Settings } from '../types.ts';
 import { savePeopleOps, saveThemeOps } from '../lib/writes/settings.ts';
 
 afterEach(cleanup);
@@ -150,6 +150,7 @@ it('prefills the existing editor, then saves the order and both Shelf bags in on
   const title = await screen.findByLabelText<HTMLInputElement>('Title');
   expect(title.value).toBe('Planned order ' + today);
   expect(screen.getByLabelText<HTMLInputElement>('Date').value).toBe(today);
+  expect(screen.getByLabelText<HTMLInputElement>('Seller').value).toBe('');
   const items = screen.getAllByRole('group', { name: /^Item \d+$/ });
   expect(
     items.map((group) => [
@@ -187,6 +188,23 @@ it('prefills the existing editor, then saves the order and both Shelf bags in on
   expect(commit.mock.calls[0][1]).toEqual({ ifAbsent: ops[0].path });
   expect(ops.slice(1).every(({ path }) => path.startsWith('users/demo/bags/'))).toBe(true);
 
+  // A planned order starts Ordered, so its bags are in transit and stay off the Shelf.
+  expect(order.status).toBe('ordered');
+  const bags = Object.values(await repo.getCollection<Bag>('users/demo/bags'));
+  expect(bags.every((bag) => bag.inTransit === true)).toBe(true);
+  const priced = Object.fromEntries(bags.map((bag) => [bag.name, bag.costCents]));
+  expect(priced).toEqual({ 'Coffee P': 1600, 'Coffee Q': 600 });
+  fireEvent.click(screen.getByRole('link', { name: 'Shelf' }));
+  expect(screen.queryByRole('list', { name: 'Active bags' })).toBeNull();
+
+  // Marking it received moves both bags onto the Shelf at their landed cost.
+  fireEvent.click(screen.getByRole('link', { name: 'Orders' }));
+  fireEvent.click(await screen.findByRole('link', { name: /Edited planned order/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Mark received' }));
+  fireEvent.click(
+    within(screen.getByRole('dialog')).getByRole('button', { name: 'Save received' }),
+  );
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   fireEvent.click(screen.getByRole('link', { name: 'Shelf' }));
   const shelf = within(await screen.findByRole('list', { name: 'Active bags' }));
   for (const [name, price, perGram] of [

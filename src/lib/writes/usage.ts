@@ -1,6 +1,6 @@
 import type { WriteOp } from '../../data/repo.ts';
 import type { Bag, DateKey, Grams, LogEntry, MonthKey } from '../../types.ts';
-import { monthKeyOf } from '../dates/index.ts';
+import { isDateKey, monthKeyOf } from '../dates/index.ts';
 import { shelfG } from '../inventory/index.ts';
 import { arrayRemove, arrayUnion, deleteField, increment } from './ops.ts';
 import { bagPath, logPath } from './paths.ts';
@@ -21,6 +21,20 @@ export class UsageError extends Error {
 }
 
 export const MAX_MONTH_ENTRIES = 2000;
+
+/** True once a bag has any usage: consumed or corrected grams, portions, or a remembered dose. */
+export function isUsed(bag: Bag): boolean {
+  return bag.consumedG !== 0 || Object.keys(bag.portions).length > 0 || bag.lastDoseG !== undefined;
+}
+
+/** Turns `-0` into `0`. Firestore stores -0 as a double, which the rules' `is int` rejects. */
+export function peakDays<T extends number | null | undefined>(value: T): T {
+  return (value === 0 ? 0 : value) as T;
+}
+
+function assertOnHand(bag: Bag): void {
+  if (bag.inTransit === true) throw new UsageError('This bag is still on the way');
+}
 
 const r1 = (x: number): number => Math.round(x * 10) / 10;
 
@@ -71,6 +85,7 @@ export function logBrew(
   bag: Bag,
   input: { grams: Grams; portionId?: string; note?: string },
 ): WriteOp[] {
+  assertOnHand(bag);
   const g = check(input.grams, 'grams');
   if (g <= 0) throw new UsageError('grams must be greater than 0');
   if (input.portionId === undefined) {
@@ -91,6 +106,7 @@ export function correctWeight(
   bag: Bag,
   input: { measuredG: Grams; portionId?: string; note?: string },
 ): WriteOp[] {
+  assertOnHand(bag);
   const m = check(input.measuredG, 'measuredG');
   let original: number;
   let remaining: number;
@@ -115,6 +131,7 @@ export function correctWeight(
 }
 
 export function freeze(ctx: UsageCtx, bag: Bag, input: { portions: Grams[] }): WriteOp[] {
+  assertOnHand(bag);
   if (input.portions.length === 0) throw new UsageError('Add at least one portion');
   const grams = input.portions.map((g) => check(g, 'portion'));
   if (grams.some((g) => g <= 0)) throw new UsageError('Each portion must be greater than 0');
@@ -175,22 +192,68 @@ export function deleteEntry(
   ];
 }
 
+/**
+ * Checks the two peak-window fields. `undefined` means "leave alone", `null` means "not set".
+ * Each must be a whole number from 0, and peak must come before past peak when both are set.
+ */
+export function checkPeakWindow(
+  peakFromDays?: number | null,
+  pastPeakFromDays?: number | null,
+): void {
+  const whole = (value: number | null | undefined, label: string): void => {
+    if (value === undefined || value === null) return;
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw new UsageError(`${label} must be a whole number of days, 0 or more`);
+    }
+  };
+  whole(peakFromDays, 'Peak starts on day');
+  whole(pastPeakFromDays, 'Past peak starts on day');
+  if (
+    peakFromDays !== undefined &&
+    peakFromDays !== null &&
+    pastPeakFromDays !== undefined &&
+    pastPeakFromDays !== null &&
+    peakFromDays >= pastPeakFromDays
+  ) {
+    throw new UsageError('Peak must start before past peak');
+  }
+}
+
+/**
+ * `roastDate`, `note`, `peakFromDays`, and `pastPeakFromDays` are each left alone when undefined.
+ * For the two peak fields, `null` removes the field.
+ */
 export function editBag(
   ctx: UsageCtx,
   bag: Bag,
-  { roastDate, note }: { roastDate?: DateKey | null; note?: string },
+  {
+    roastDate,
+    note,
+    peakFromDays,
+    pastPeakFromDays,
+  }: {
+    roastDate?: DateKey | null;
+    note?: string;
+    peakFromDays?: number | null;
+    pastPeakFromDays?: number | null;
+  },
 ): WriteOp[] {
   const fields: Record<string, unknown> = {};
   if (roastDate !== undefined) {
-    if (
-      roastDate !== null &&
-      (!/^\d{4}-\d{2}-\d{2}$/.test(roastDate) ||
-        new Date(roastDate + 'T00:00:00Z').toJSON()?.slice(0, 10) !== roastDate)
-    ) {
+    if (roastDate !== null && !isDateKey(roastDate)) {
       throw new UsageError('Enter a valid roast date in YYYY-MM-DD format');
     }
     fields.roastDate = roastDate;
   }
   if (note !== undefined) fields.note = note;
+  // Validate the resulting pair, so changing one field can't leave the bag out of order.
+  const peak = peakDays(peakFromDays);
+  const past = peakDays(pastPeakFromDays);
+  checkPeakWindow(
+    peak === undefined ? (bag.peakFromDays ?? null) : peak,
+    past === undefined ? (bag.pastPeakFromDays ?? null) : past,
+  );
+  if (peak !== undefined) fields.peakFromDays = peak ?? deleteField();
+  if (past !== undefined) fields.pastPeakFromDays = past ?? deleteField();
   return [{ kind: 'update', path: bagPath(ctx.uid, bag.id), fields }];
 }

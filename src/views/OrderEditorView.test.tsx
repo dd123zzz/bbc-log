@@ -107,6 +107,7 @@ it('creates Order 1 through the editor in one batch and shows the proven shares 
   fireEvent.click(await screen.findByRole('button', { name: 'New order' }));
   await screen.findByLabelText('Title');
   enter('Title', 'Coffee order');
+  enter('Seller', 'Roastful');
   enter('Date', '2026-12-04');
 
   const me = screen.getByRole<HTMLInputElement>('checkbox', { name: 'A (Me)' });
@@ -142,6 +143,26 @@ it('creates Order 1 through the editor in one batch and shows the proven shares 
   );
   expectShares();
 
+  // A new order starts Ordered, so its bags are in transit and stay off the Shelf.
+  expect(order.status).toBe('ordered');
+  expect(order.seller).toBe('Roastful');
+  const bags = Object.values(await repo.getCollection<Bag>('users/demo/bags'));
+  expect(bags.map(({ grams, costCents }) => [grams, costCents])).toEqual([
+    [25, 1100],
+    [66.7, 1268],
+  ]);
+  expect(bags.every((bag) => bag.distributor === 'Roastful' && bag.inTransit === true)).toBe(true);
+  fireEvent.click(screen.getByRole('link', { name: 'Shelf' }));
+  expect(screen.queryByRole('list', { name: 'Active bags' })).toBeNull();
+
+  // Marking it received moves both bags onto the Shelf at their landed cost.
+  fireEvent.click(screen.getByRole('link', { name: 'Orders' }));
+  fireEvent.click(await screen.findByRole('link', { name: /Coffee order/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Mark received' }));
+  fireEvent.click(
+    within(screen.getByRole('dialog')).getByRole('button', { name: 'Save received' }),
+  );
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   fireEvent.click(screen.getByRole('link', { name: 'Shelf' }));
   const shelf = await screen.findByRole('list', { name: 'Active bags' });
   for (const [name, grams, price] of [
@@ -152,11 +173,6 @@ it('creates Order 1 through the editor in one batch and shows the proven shares 
     expect(within(row).getByText(grams)).toBeTruthy();
     expect(within(row).getByText(price)).toBeTruthy();
   }
-  const bags = Object.values(await repo.getCollection<Bag>('users/demo/bags'));
-  expect(bags.map(({ grams, costCents }) => [grams, costCents])).toEqual([
-    [25, 1100],
-    [66.7, 1268],
-  ]);
 });
 
 it('preserves 10 g left after a title edit and blocks an allocation below usage', async () => {
