@@ -150,6 +150,7 @@ it('prefills the existing editor, then saves the order and both Shelf bags in on
   const title = await screen.findByLabelText<HTMLInputElement>('Title');
   expect(title.value).toBe('Planned order ' + today);
   expect(screen.getByLabelText<HTMLInputElement>('Date').value).toBe(today);
+  expect(screen.getByLabelText<HTMLInputElement>('Seller').value).toBe('');
   const items = screen.getAllByRole('group', { name: /^Item \d+$/ });
   expect(
     items.map((group) => [

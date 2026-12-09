@@ -107,6 +107,7 @@ it('creates Order 1 through the editor in one batch and shows the proven shares 
   fireEvent.click(await screen.findByRole('button', { name: 'New order' }));
   await screen.findByLabelText('Title');
   enter('Title', 'Coffee order');
+  enter('Seller', 'Roastful');
   enter('Date', '2026-12-04');
 
   const me = screen.getByRole<HTMLInputElement>('checkbox', { name: 'A (Me)' });
@@ -142,21 +143,17 @@ it('creates Order 1 through the editor in one batch and shows the proven shares 
   );
   expectShares();
 
-  fireEvent.click(screen.getByRole('link', { name: 'Shelf' }));
-  const shelf = await screen.findByRole('list', { name: 'Active bags' });
-  for (const [name, grams, price] of [
-    ['Coffee X', '25.0 g', '$0.440/g'],
-    ['Coffee Y', '66.7 g', '$0.190/g'],
-  ]) {
-    const row = within(shelf).getByRole('link', { name: new RegExp(name) });
-    expect(within(row).getByText(grams)).toBeTruthy();
-    expect(within(row).getByText(price)).toBeTruthy();
-  }
+  // A new order starts Ordered, so its bags are in transit and stay off the Shelf.
+  expect(order.status).toBe('ordered');
+  expect(order.seller).toBe('Roastful');
   const bags = Object.values(await repo.getCollection<Bag>('users/demo/bags'));
   expect(bags.map(({ grams, costCents }) => [grams, costCents])).toEqual([
     [25, 1100],
     [66.7, 1268],
   ]);
+  expect(bags.every((bag) => bag.distributor === 'Roastful' && bag.inTransit === true)).toBe(true);
+  fireEvent.click(screen.getByRole('link', { name: 'Shelf' }));
+  expect(screen.queryByRole('list', { name: 'Active bags' })).toBeNull();
 });
 
 it('preserves 10 g left after a title edit and blocks an allocation below usage', async () => {
