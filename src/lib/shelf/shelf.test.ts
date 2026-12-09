@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Bag } from '../../types.ts';
-import { ageBand, ageChipLabel, dateKeyInZone, groupBags, roastAgeBand } from './index.ts';
+import { ageBand, ageChipLabel, dateKeyInZone, groupBags } from './index.ts';
 
 const bag = (id: string, o: Partial<Bag> = {}): Bag => ({
   id,
@@ -16,16 +16,6 @@ const bag = (id: string, o: Partial<Bag> = {}): Bag => ({
   note: '',
   archived: false,
   ...o,
-});
-
-describe('roastAgeBand', () => {
-  it('keeps the old fixed-window day boundaries until call sites use a bag window', () => {
-    expect(roastAgeBand(0)).toBe('rest');
-    expect(roastAgeBand(7)).toBe('rest');
-    expect(roastAgeBand(8)).toBe('peak');
-    expect(roastAgeBand(45)).toBe('peak');
-    expect(roastAgeBand(46)).toBe('past');
-  });
 });
 
 describe('ageBand', () => {

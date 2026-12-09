@@ -29,17 +29,6 @@ export function ageBand(days: number, peakWindow: PeakWindow = {}): AgeBand | nu
   return null;
 }
 
-/**
- * The fixed window every bag used before per-bag windows: resting to day 7, peak 8-45, past peak
- * from 46. Only for call sites that don't have a bag's own window yet.
- */
-export const LEGACY_PEAK_WINDOW: Required<PeakWindow> = { peakFromDays: 8, pastPeakFromDays: 46 };
-
-/** @deprecated Fixed-window band. Use `ageBand` with the bag's own window. */
-export function roastAgeBand(days: number): AgeBand {
-  return ageBand(days, LEGACY_PEAK_WINDOW) ?? 'rest';
-}
-
 const lowerFirst = (s: string): string => s.charAt(0).toLowerCase() + s.slice(1);
 const upperFirst = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
