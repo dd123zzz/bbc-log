@@ -40,7 +40,8 @@ Use the **Variables** tab, not **Secrets**: the workflow reads `vars.*`, so valu
 
 ## 3. Turn on Pages
 
-Repo Settings → Pages → Build and deployment → Source: **GitHub Actions**.
+1. Repo Settings → Pages → Build and deployment → Source: **GitHub Actions**. Ignore the suggested starter workflows; the repo already has `deploy.yml`.
+2. Enabling Pages creates a `github-pages` environment that only deploys from the default branch. On an empty repo that is `main`, which this repo doesn't use. Go to Settings → Environments → **github-pages** → Deployment branches and tags, remove `main` if it's listed, and add a rule for `master`.
 
 ## 4. Point the subdomain at GitHub (at your registrar)
 
@@ -82,7 +83,7 @@ git push -u origin master
 ```
 
 - If git asks for a password, GitHub won't accept your account password. Sign in through the browser window if one opens, or paste a personal access token (github.com → Settings → Developer settings → Personal access tokens) with access to this repo's contents and workflows.
-- The first push makes `master` the repo's default branch. Leave it that way: the `github-pages` environment only deploys from the default branch.
+- After the push, check Settings → General → Default branch says `master`. If it says `main`, switch it to `master`.
 
 Watch the **Deploy** run in the repo's **Actions** tab. It fails early with a clear message if a required variable is missing. To retry after fixing a setting, open the failed run and click **Re-run all jobs**, or use **Run workflow** on the Deploy workflow.
 
@@ -97,6 +98,10 @@ Use a second test account as the partner before inviting a real one.
 5. As the owner, revoke access. The partner's Shared orders empties.
 6. **Check 2, larger approvals:** once you have many orders (about 50) shared with someone, approve a fresh invite for them. If it fails with "Missing or insufficient permissions", report it. The rules may be too heavy for one large batch.
 7. Install the app from the browser and open it offline once.
+
+## Troubleshooting
+
+- **`Branch "master" is not allowed to deploy to github-pages due to environment protection rules`**: the environment rule from step 3 still points at `main`. Fix it there (and the default branch in Settings → General), then click **Re-run all jobs** on the failed run.
 
 ## Updates
 
