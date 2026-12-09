@@ -17,9 +17,11 @@ export const AGE_BAND_LABEL: Record<AgeBand, string> = {
   past: 'Past peak',
 };
 
+const lowerFirst = (s: string): string => s.charAt(0).toLowerCase() + s.slice(1);
+
 /** "Peak · 44 days off roast". With `frozen`, the age is the one at freezing: "Peak · frozen at 12 days". */
 export function ageChipLabel(days: number, variant: 'roast' | 'frozen' = 'roast'): string {
-  const phrase = variant === 'frozen' ? daysAtFreezing(days) : daysOffRoast(days);
+  const phrase = variant === 'frozen' ? daysAtFreezing(days) : lowerFirst(daysOffRoast(days));
   return `${AGE_BAND_LABEL[roastAgeBand(days)]} · ${phrase}`;
 }
 

@@ -32,8 +32,9 @@ describe('ageChipLabel', () => {
   it('pairs the band with the plain phrase', () => {
     expect(ageChipLabel(44)).toBe('Peak · 44 days off roast');
     expect(ageChipLabel(1)).toBe('Resting · 1 day off roast');
-    expect(ageChipLabel(0)).toBe('Resting · Roasted today');
-    expect(ageChipLabel(-2)).toBe('Resting · Roasts in 2 days');
+    expect(ageChipLabel(0)).toBe('Resting · roasted today');
+    expect(ageChipLabel(-2)).toBe('Resting · roasts in 2 days');
+    expect(ageChipLabel(-1)).toBe('Resting · roasts tomorrow');
     expect(ageChipLabel(60)).toBe('Past peak · 60 days off roast');
   });
   it('words the frozen variant as age at freezing', () => {
