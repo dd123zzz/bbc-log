@@ -75,4 +75,22 @@ describe('stats', () => {
       { name: 'Datura', key: 'datura', bags: 2, cents: 1500 },
     ]);
   });
+  it('leaves an in-transit bag out of spend and stock until it is received', () => {
+    const transit = bag('Sey', '2026-12', 4000, { inTransit: true });
+    const withTransit = [...bags, transit];
+    expect(totalSpendCents(withTransit)).toBe(5100);
+    expect(spendByMonth(withTransit)).toEqual(spendByMonth(bags));
+    expect(avgPerPurchaseMonthCents(withTransit)).toBe(avgPerPurchaseMonthCents(bags));
+    expect(rollingAverageCents(withTransit, '2026-12-04', 3)).toBe(1500);
+    expect(spendByRoaster(withTransit)).toEqual(spendByRoaster(bags));
+    expect(stockOnHand([transit])).toEqual({ shelfG: 0, frozenG: 0, totalG: 0 });
+    expect(stockOnHand([...bags, transit])).toEqual(stockOnHand(bags));
+
+    // Received in January: it leaves transit and counts in that month.
+    const arrived: Bag = { ...transit, purchased: '2027-01' };
+    delete arrived.inTransit;
+    expect(spendByMonth([...bags, arrived])['2027-01']).toBe(4000);
+    expect(totalSpendCents([...bags, arrived])).toBe(9100);
+    expect(stockOnHand([arrived]).totalG).toBe(100);
+  });
 });

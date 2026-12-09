@@ -1,5 +1,11 @@
 import type { Bag, Cents, DateKey, MonthKey } from '../../types.ts';
-import { activePortions, isActive, portionAgeDays, roastAgeDays } from '../inventory/index.ts';
+import {
+  activePortions,
+  isActive,
+  isOnHand,
+  portionAgeDays,
+  roastAgeDays,
+} from '../inventory/index.ts';
 import {
   avgPerPurchaseMonthCents,
   rollingAverageCents,
@@ -24,7 +30,8 @@ interface OpenBag {
 
 function purchaseMonths(bags: Bag[]): PurchaseMonth[] {
   const gramsByMonth = new Map<MonthKey, number>();
-  for (const { purchased, grams } of bags) {
+  for (const { purchased, grams, inTransit } of bags) {
+    if (inTransit === true) continue;
     gramsByMonth.set(purchased, (gramsByMonth.get(purchased) ?? 0) + grams);
   }
   return Object.entries(spendByMonth(bags))
@@ -38,7 +45,7 @@ function purchaseMonths(bags: Bag[]): PurchaseMonth[] {
 function oldestOpenBags(bags: Bag[], today: DateKey): OpenBag[] {
   const datedBags: OpenBag[] = [];
   for (const bag of bags) {
-    if (bag.roastDate === null || !isActive(bag)) continue;
+    if (!isOnHand(bag) || bag.roastDate === null || !isActive(bag)) continue;
     const shelfAge = roastAgeDays(bag, today);
     if (shelfAge !== null) {
       datedBags.push({ bag, ageDays: shelfAge, frozen: false });

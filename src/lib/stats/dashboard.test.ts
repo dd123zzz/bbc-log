@@ -77,3 +77,17 @@ it('returns zero summaries and empty series before purchases', () => {
     oldestBags: [],
   });
 });
+
+it('leaves in-transit bags out of every dashboard figure', () => {
+  const bags = [
+    bag('here'),
+    bag('coming', { inTransit: true, costCents: 4000, purchased: '2026-12' }),
+  ];
+  const dashboard = buildDashboard(bags, today, 3);
+  expect(dashboard.stock.totalG).toBe(100);
+  expect(dashboard.totalSpendCents).toBe(1000);
+  expect(dashboard.months).toEqual([{ month: '2026-12', cents: 1000, centsPerGram: 10 }]);
+  expect(dashboard.byRoaster).toEqual([{ name: 'Roaster', key: 'roaster', bags: 1, cents: 1000 }]);
+  expect(dashboard.bySeller).toEqual([{ name: 'Shop', key: 'shop', bags: 1, cents: 1000 }]);
+  expect(dashboard.oldestBags.map((open) => open.bag.id)).toEqual(['here']);
+});
