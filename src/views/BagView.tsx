@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import {
   Button,
   Card,
@@ -10,6 +10,7 @@ import {
   RoastAgeChip,
   Sheet,
 } from '../components/index.ts';
+import { openedFromFreezer } from '../components/navOrigin.ts';
 import { useBags, useLogs } from '../hooks/useBags.ts';
 import { useOrder } from '../hooks/useOrders.ts';
 import { useUsage } from '../hooks/useUsage.ts';
@@ -42,6 +43,10 @@ function describe(e: LogEntry): string {
 
 export default function BagView() {
   const { id = '' } = useParams();
+  const fromFreezer = openedFromFreezer(useLocation().state);
+  const back = fromFreezer
+    ? { to: '/freezer', label: '‹ Freezer' }
+    : { to: '/shelf', label: '‹ Shelf' };
   const { bags, loading } = useBags();
   const { months, loading: logsLoading } = useLogs();
   const { today, apply } = useUsage({ append: false });
@@ -83,8 +88,8 @@ export default function BagView() {
   if (!bag) {
     return (
       <>
-        <Link to="/shelf" className="back-link">
-          ‹ Shelf
+        <Link to={back.to} className="back-link">
+          {back.label}
         </Link>
         <LargeTitle title="Bag" />
         <p className="empty">{loading ? 'Loading…' : 'Bag not found.'}</p>
@@ -115,8 +120,8 @@ export default function BagView() {
 
   return (
     <>
-      <Link to="/shelf" className="back-link">
-        ‹ Shelf
+      <Link to={back.to} className="back-link">
+        {back.label}
       </Link>
       <LargeTitle title={bagLabel(bag)}>
         <Button variant="secondary" onClick={() => setSheet('edit')}>
@@ -165,7 +170,7 @@ export default function BagView() {
         </dl>
         {bag.note && <p className="bag-summary__note">{bag.note}</p>}
         <div ref={roastRowRef} tabIndex={-1} className="roast-row">
-          <RoastAgeChip days={roastAgeDays(bag, today)} />
+          <RoastAgeChip days={roastAgeDays(bag, today)} peakWindow={bag} />
           {bag.roastDate === null && (
             <>
               <span className="roast-row__date">Roast date: not set</span>
@@ -175,15 +180,19 @@ export default function BagView() {
             </>
           )}
         </div>
-        <div className="actions">
-          <Button onClick={() => setSheet('brew')}>Log brew</Button>
-          <Button variant="secondary" onClick={() => setSheet('correct')}>
-            Correct
-          </Button>
-          <Button variant="secondary" onClick={() => setSheet('freeze')}>
-            Freeze
-          </Button>
-        </div>
+        {bag.inTransit ? (
+          <p className="bag-summary__transit">On the way</p>
+        ) : (
+          <div className="actions">
+            <Button onClick={() => setSheet('brew')}>Log brew</Button>
+            <Button variant="secondary" onClick={() => setSheet('correct')}>
+              Correct
+            </Button>
+            <Button variant="secondary" onClick={() => setSheet('freeze')}>
+              Freeze
+            </Button>
+          </div>
+        )}
       </Card>
 
       {portions.length > 0 && (

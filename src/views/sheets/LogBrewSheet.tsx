@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Button, Sheet } from '../../components/index.ts';
 import { useUsage } from '../../hooks/useUsage.ts';
+import { isOnHand } from '../../lib/inventory/index.ts';
 import { logBrew } from '../../lib/writes/usage.ts';
 import type { Bag } from '../../types.ts';
 import { ErrorText, Field, GramsInput, SourceSelect } from './fields.tsx';
@@ -8,7 +9,7 @@ import { formatGrams } from '../../lib/format/index.ts';
 import { bagLabel, parseGrams } from './helpers.ts';
 
 export function LogBrewSheet({
-  bags,
+  bags: allBags,
   initialBagId,
   initialPortionId = '',
   onClose,
@@ -21,6 +22,8 @@ export function LogBrewSheet({
   onAsyncError?: (message: string) => void;
 }) {
   const { apply } = useUsage();
+  // Coffee still on its way can't be brewed, whoever opens the sheet.
+  const bags = useMemo(() => allBags.filter(isOnHand), [allBags]);
   const [bagId, setBagId] = useState(initialBagId ?? bags[0]?.id ?? '');
   const bag = bags.find((b) => b.id === bagId);
   const [portionId, setPortionId] = useState(initialPortionId);
