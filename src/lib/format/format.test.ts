@@ -39,6 +39,15 @@ describe('format', () => {
     expect(formatRoastDate('soon', '2026-12-09')).toBe('soon');
     expect(formatRoastDate('2026-13-01', '2026-12-09')).toBe('2026-13-01');
   });
+  it('formatRoastDate rejects impossible days but accepts real edge dates', () => {
+    expect(formatRoastDate('2026-02-31', '2026-12-09')).toBe('2026-02-31');
+    expect(formatRoastDate('2026-02-29', '2026-12-09')).toBe('2026-02-29');
+    expect(formatRoastDate('2026-04-31', '2026-12-09')).toBe('2026-04-31');
+    expect(formatRoastDate('2026-05-00', '2026-12-09')).toBe('2026-05-00');
+    expect(formatRoastDate('2026-05-32', '2026-12-09')).toBe('2026-05-32');
+    expect(formatRoastDate('2028-02-29', '2028-12-09')).toBe('Feb 29');
+    expect(formatRoastDate('2026-12-31', '2026-12-09')).toBe('Dec 31');
+  });
   it('daysOffRoast', () => {
     expect(daysOffRoast(0)).toBe('Roasted today');
     expect(daysOffRoast(1)).toBe('1 day off roast');

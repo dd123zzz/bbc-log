@@ -29,6 +29,8 @@ export function formatRoastDate(date: DateKey, today: DateKey): string {
   const month = m ? MONTHS[Number(m[2]) - 1] : undefined;
   if (!m || month === undefined) return date;
   const day = Number(m[3]);
+  // Date.UTC rolls an impossible day (Feb 31) into the next month, so a mismatch means invalid.
+  if (new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, day)).getUTCDate() !== day) return date;
   return m[1] === today.slice(0, 4) ? `${month} ${day}` : `${month} ${day}, ${m[1]}`;
 }
 
